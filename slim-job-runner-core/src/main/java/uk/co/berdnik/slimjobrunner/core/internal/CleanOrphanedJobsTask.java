@@ -39,6 +39,9 @@ public final class CleanOrphanedJobsTask implements Runnable {
     }
 
     void cleanOrphanedJobs() {
-        storage.requeueOrphanedJobs(orphanedTimeout);
+        final int requeued = storage.requeueOrphanedJobs(orphanedTimeout);
+        if (requeued > 0) {
+            logger.log(Level.DEBUG, "cleanOrphanedJobs: {0} requeued", requeued);
+        }
     }
 }

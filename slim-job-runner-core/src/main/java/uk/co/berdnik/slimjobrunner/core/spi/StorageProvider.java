@@ -3,6 +3,7 @@ package uk.co.berdnik.slimjobrunner.core.spi;
 import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 
@@ -15,11 +16,11 @@ public interface StorageProvider {
 
     void release(String id);
 
-    boolean markSucceeded(String id);
+    void markSucceeded(String id);
 
-    boolean markFailed(String id, String error);
+    void markFailed(String id, String error);
 
-    boolean markRescheduled(String id, String error, Duration retryDelay);
+    void markRescheduled(String id, String error, Duration retryDelay);
 
     int requeueOrphanedJobs(Duration claimTimeout);
 }

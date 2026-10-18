@@ -16,9 +16,9 @@ import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import uk.co.berdnik.slimjobrunner.core.api.BackoffPolicy;
+import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobHandler;
 import uk.co.berdnik.slimjobrunner.core.api.NonRetryableJobException;
-import uk.co.berdnik.slimjobrunner.core.spi.Job;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 final class JobProcessorTest {

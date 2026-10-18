@@ -4,9 +4,9 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.Objects;
 import uk.co.berdnik.slimjobrunner.core.api.BackoffPolicy;
+import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobHandler;
 import uk.co.berdnik.slimjobrunner.core.api.NonRetryableJobException;
-import uk.co.berdnik.slimjobrunner.core.spi.Job;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public final class JobProcessor {

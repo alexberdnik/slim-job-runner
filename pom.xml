@@ -25,7 +25,6 @@
 
     <!-- Dependency versions -->
     <errorprone.version>2.50.0</errorprone.version>
-    <lombok.version>1.18.48</lombok.version>
     <junit-bom.version>6.1.3</junit-bom.version>
     <jspecify.version>1.0.1</jspecify.version>
     <nullaway.version>0.14.2</nullaway.version>
@@ -58,17 +57,18 @@
       </dependency>
 
       <dependency>
-        <groupId>org.projectlombok</groupId>
-        <artifactId>lombok</artifactId>
-        <version>${lombok.version}</version>
-        <scope>provided</scope>
-      </dependency>
-      <dependency>
         <groupId>org.jspecify</groupId>
         <artifactId>jspecify</artifactId>
         <version>${jspecify.version}</version>
         <scope>provided</scope>
       </dependency>
+
+      <dependency>
+        <groupId>uk.co.berdnik</groupId>
+        <artifactId>slim-job-runner-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
     </dependencies>
   </dependencyManagement>
 
@@ -250,11 +250,6 @@
             <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED</arg>
           </compilerArgs>
           <annotationProcessorPaths>
-            <path>
-              <groupId>org.projectlombok</groupId>
-              <artifactId>lombok</artifactId>
-              <version>${lombok.version}</version>
-            </path>
             <path>
               <groupId>com.google.errorprone</groupId>
               <artifactId>error_prone_core</artifactId>
@@ -517,7 +512,6 @@
               <failOnWarning>true</failOnWarning>
               <ignoreNonCompile>true</ignoreNonCompile>
               <ignoredUnusedDeclaredDependencies>
-                <dep>org.projectlombok:lombok</dep>
                 <dep>org.jspecify:jspecify</dep>
               </ignoredUnusedDeclaredDependencies>
               <ignoredUsedUndeclaredDependencies>
@@ -567,13 +561,6 @@
                 </goals>
               </execution>
             </executions>
-            <dependencies>
-              <dependency>
-                <groupId>org.projectlombok</groupId>
-                <artifactId>lombok</artifactId>
-                <version>${lombok.version}</version>
-              </dependency>
-            </dependencies>
           </plugin>
         </plugins>
       </build>

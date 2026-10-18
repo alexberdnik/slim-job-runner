@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobScheduler;
-import uk.co.berdnik.slimjobrunner.core.spi.Job;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public final class DispatchLoopTask implements Runnable {
