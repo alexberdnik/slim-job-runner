@@ -8,8 +8,6 @@ import uk.co.berdnik.slimjobrunner.core.JobOptions;
 public interface Job {
     String id();
 
-    String type();
-
     State state();
 
     JobDetails details();
