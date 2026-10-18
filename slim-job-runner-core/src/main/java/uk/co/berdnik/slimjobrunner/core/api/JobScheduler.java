@@ -3,7 +3,10 @@ package uk.co.berdnik.slimjobrunner.core.api;
 import static java.util.Objects.requireNonNull;
 
 import java.time.Duration;
+import java.util.concurrent.Executor;
 import org.jspecify.annotations.Nullable;
+import uk.co.berdnik.slimjobrunner.core.internal.CoreJobScheduler;
+import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public interface JobScheduler extends AutoCloseable {
     void start();
@@ -20,6 +23,17 @@ public interface JobScheduler extends AutoCloseable {
 
     @Override
     void close();
+
+    static JobScheduler create(
+            final StorageProvider storage,
+            final JobHandler jobHandler,
+            final Executor executor,
+            final BackoffPolicy backoffPolicy,
+            final JobOptions defaultJobOptions,
+            final Options schedulerOptions) {
+        return new CoreJobScheduler(
+                storage, jobHandler, executor, backoffPolicy, defaultJobOptions, schedulerOptions);
+    }
 
     record Options(
             int maxConcurrentJobs,
