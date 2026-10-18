@@ -2,13 +2,11 @@ package uk.co.berdnik.slimjobrunner.core.spi;
 
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
-import uk.co.berdnik.slimjobrunner.core.JobDetails;
-import uk.co.berdnik.slimjobrunner.core.JobOptions;
+import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
+import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 
 public interface Job {
     String id();
-
-    String type();
 
     State state();
 

@@ -1,0 +1,95 @@
+package uk.co.berdnik.slimjobrunner.core.internal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.*;
+
+import java.time.Duration;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
+import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
+import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
+
+final class CoreJobSchedulerTest {
+
+    private final StorageProvider storage = mock();
+    private final Signal jobAdded = mock();
+    private final CoreJobScheduler.Worker dispatchWorker = mock();
+    private final CoreJobScheduler.Worker cleanupWorker = mock();
+
+    private final JobOptions defaultOptions = createDefaultJobOptions();
+    private final CoreJobScheduler scheduler =
+            new CoreJobScheduler(storage, defaultOptions, jobAdded, dispatchWorker, cleanupWorker);
+
+    @Test
+    void schedulePersistsJobAndSignalsDispatcher() {
+        final var details = jobDetails();
+        final var delay = Duration.ofSeconds(5);
+
+        when(storage.newJob(delay, details, defaultOptions)).thenReturn("job-123");
+
+        final var id = scheduler.schedule(delay, details);
+
+        assertEquals("job-123", id);
+
+        verify(storage).newJob(delay, details, defaultOptions);
+        verify(jobAdded).send();
+    }
+
+    @Test
+    void scheduleUsesProvidedOptions() {
+        final var details = jobDetails();
+        final var customOptions = createCustomJobOptions();
+        final var delay = Duration.ZERO;
+
+        when(storage.newJob(delay, details, customOptions)).thenReturn("job-456");
+
+        scheduler.schedule(delay, details, customOptions);
+
+        verify(storage).newJob(delay, details, customOptions);
+        verify(jobAdded).send();
+    }
+
+    @Test
+    void scheduleDoesNotSignalWhenStorageFails() {
+        final var details = jobDetails();
+
+        when(storage.newJob(any(Duration.class), eq(details), eq(defaultOptions)))
+                .thenThrow(new IllegalStateException("storage failed"));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> scheduler.schedule(Duration.ZERO, details, null));
+
+        verifyNoInteractions(jobAdded);
+    }
+
+    @Test
+    void startStartsBothWorkers() {
+        scheduler.start();
+
+        verify(dispatchWorker).start();
+        verify(cleanupWorker).start();
+    }
+
+    @Test
+    void closeClosesBothWorkers() {
+        scheduler.close();
+
+        verify(dispatchWorker).stop(anyLong());
+        verify(cleanupWorker).stop(anyLong());
+    }
+
+    private JobOptions createDefaultJobOptions() {
+        return new JobOptions(10, Duration.ofMinutes(1));
+    }
+
+    private JobOptions createCustomJobOptions() {
+        return new JobOptions(1, Duration.ofSeconds(1));
+    }
+
+    private JobDetails jobDetails() {
+        return new JobDetails("test-job", Map.of());
+    }
+}
