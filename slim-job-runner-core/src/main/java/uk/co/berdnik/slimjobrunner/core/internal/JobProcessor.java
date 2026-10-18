@@ -10,7 +10,7 @@ import uk.co.berdnik.slimjobrunner.core.api.NonRetryableJobException;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public final class JobProcessor {
-    private static final Logger logger = System.getLogger(JobProcessor.class.getName());
+    private static final Logger LOGGER = System.getLogger(JobProcessor.class.getName());
 
     private final StorageProvider storage;
     private final JobHandler jobHandler;
@@ -31,13 +31,13 @@ public final class JobProcessor {
             try {
                 storage.markSucceeded(job.id());
             } catch (final RuntimeException e) {
-                logger.log(Level.ERROR, "processJob: storage error", e);
+                LOGGER.log(Level.ERROR, "processJob: storage error", e);
             }
         } catch (final NonRetryableJobException e) {
-            logger.log(Level.INFO, "processJob: job will not be retried", e);
+            LOGGER.log(Level.INFO, "processJob: job will not be retried", e);
             storage.markFailed(job.id(), Objects.toString(e.getMessage(), "job failed"));
         } catch (final RuntimeException e) {
-            logger.log(Level.INFO, "processJob: job will be retried", e);
+            LOGGER.log(Level.INFO, "processJob: job will be retried", e);
             if (job.attempts() < job.options().maxRetries()) {
                 final var delay = backoffPolicy.delayFor(job.attempts());
                 storage.markRescheduled(

@@ -1,6 +1,8 @@
 package uk.co.berdnik.slimjobrunner.spi.inmemory;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,7 +43,7 @@ final class JobSchedulerTest {
     void processesImmediatelyScheduledJob() throws InterruptedException {
         final var latch = new CountDownLatch(1);
         final var received = new AtomicReference<JobDetails>();
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler(
                         (type, params) -> {
                             received.set(new JobDetails(type, params));
@@ -62,7 +64,7 @@ final class JobSchedulerTest {
     @Test
     void processesDelayedJobOnlyAfterDelay() throws InterruptedException {
         final var latch = new CountDownLatch(1);
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler((type, params) -> latch.countDown(), SCHEDULER_OPTIONS)) {
             final var delay = Duration.ofMillis(300);
             final var scheduledAt = Instant.now();
@@ -81,7 +83,7 @@ final class JobSchedulerTest {
     void retriesTransientFailureUntilItSucceeds() throws InterruptedException {
         final var attempts = new AtomicInteger();
         final var latch = new CountDownLatch(2);
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler(
                         (type, params) -> {
                             latch.countDown();
@@ -106,7 +108,7 @@ final class JobSchedulerTest {
     @Test
     void doesNotRetryNonRetryableFailure() throws InterruptedException {
         final var attempts = new AtomicInteger();
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler(
                         (type, params) -> {
                             attempts.incrementAndGet();
@@ -129,7 +131,7 @@ final class JobSchedulerTest {
     void stopsRetryingAfterMaxRetriesAreExhausted() throws InterruptedException {
         final var attempts = new AtomicInteger();
         final var latch = new CountDownLatch(3);
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler(
                         (type, params) -> {
                             latch.countDown();
@@ -154,7 +156,7 @@ final class JobSchedulerTest {
     void processesAllScheduledJobs() throws InterruptedException {
         final var jobCount = 5;
         final var latch = new CountDownLatch(jobCount);
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler((type, params) -> latch.countDown(), SCHEDULER_OPTIONS)) {
 
             for (int i = 0; i < jobCount; i++) {
@@ -173,7 +175,7 @@ final class JobSchedulerTest {
         final var active = new AtomicInteger();
         final var maxActive = new AtomicInteger();
         final var completed = new CountDownLatch(jobCount);
-        try (final var scheduler =
+        try (var scheduler =
                 startScheduler(
                         (type, params) -> {
                             maxActive.accumulateAndGet(active.incrementAndGet(), Math::max);

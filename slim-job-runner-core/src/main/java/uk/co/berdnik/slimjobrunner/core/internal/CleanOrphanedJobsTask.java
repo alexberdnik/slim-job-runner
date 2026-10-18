@@ -9,7 +9,7 @@ import uk.co.berdnik.slimjobrunner.core.api.JobScheduler;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public final class CleanOrphanedJobsTask implements Runnable {
-    private static final Logger logger = System.getLogger(CleanOrphanedJobsTask.class.getName());
+    private static final Logger LOGGER = System.getLogger(CleanOrphanedJobsTask.class.getName());
     private final StorageProvider storage;
     private final Duration cleanupInterval;
     private final Duration orphanedTimeout;
@@ -24,7 +24,7 @@ public final class CleanOrphanedJobsTask implements Runnable {
 
     @Override
     public void run() {
-        logger.log(Level.INFO, "clean thread started");
+        LOGGER.log(Level.INFO, "clean thread started");
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 cleanOrphanedJobs();
@@ -32,16 +32,16 @@ public final class CleanOrphanedJobsTask implements Runnable {
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (final RuntimeException e) {
-                logger.log(Level.WARNING, "clean failed", e);
+                LOGGER.log(Level.WARNING, "clean failed", e);
             }
         }
-        logger.log(Level.INFO, "clean thread stopped");
+        LOGGER.log(Level.INFO, "clean thread stopped");
     }
 
     void cleanOrphanedJobs() {
         final int requeued = storage.requeueOrphanedJobs(orphanedTimeout);
         if (requeued > 0) {
-            logger.log(Level.DEBUG, "cleanOrphanedJobs: {0} requeued", requeued);
+            LOGGER.log(Level.DEBUG, "cleanOrphanedJobs: {0} requeued", requeued);
         }
     }
 }

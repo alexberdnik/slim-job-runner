@@ -14,7 +14,7 @@ import uk.co.berdnik.slimjobrunner.core.api.JobScheduler;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public final class CoreJobScheduler implements JobScheduler {
-    private static final Logger logger = System.getLogger(CoreJobScheduler.class.getName());
+    private static final Logger LOGGER = System.getLogger(CoreJobScheduler.class.getName());
 
     private final StorageProvider storage;
     private final JobOptions defaultJobOptions;
@@ -60,7 +60,7 @@ public final class CoreJobScheduler implements JobScheduler {
 
     @Override
     public void start() {
-        logger.log(Level.DEBUG, "start");
+        LOGGER.log(Level.DEBUG, "start");
         dispatchWorker.start();
         cleanupWorker.start();
     }
@@ -68,7 +68,7 @@ public final class CoreJobScheduler implements JobScheduler {
     @Override
     public String schedule(
             final Duration delay, final JobDetails details, final @Nullable JobOptions options) {
-        logger.log(Level.DEBUG, "schedule: %d %d %d", delay, details, options);
+        LOGGER.log(Level.DEBUG, "schedule: %d %d %d", delay, details, options);
         final var jobOptions = options == null ? defaultJobOptions : options;
         final var jobId = storage.newJob(delay, details, jobOptions);
         jobAdded.send();
@@ -77,7 +77,7 @@ public final class CoreJobScheduler implements JobScheduler {
 
     @Override
     public void close() {
-        logger.log(Level.DEBUG, "close");
+        LOGGER.log(Level.DEBUG, "close");
         dispatchWorker.stop(defaultJobOptions.maxTimeout().toMillis());
         cleanupWorker.stop(defaultJobOptions.maxTimeout().toMillis());
     }
