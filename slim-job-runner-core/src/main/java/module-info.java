@@ -6,6 +6,4 @@ module uk.co.berdnik.slimjobrunner.core {
 
     exports uk.co.berdnik.slimjobrunner.core.spi;
     exports uk.co.berdnik.slimjobrunner.core.api;
-
-    uses uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 }

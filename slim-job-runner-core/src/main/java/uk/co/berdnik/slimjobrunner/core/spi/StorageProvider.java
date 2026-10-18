@@ -8,6 +8,7 @@ import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 
 public interface StorageProvider {
+
     String newJob(Duration delay, JobDetails details, JobOptions options);
 
     @Nullable Job findById(String id);
