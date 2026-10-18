@@ -13,6 +13,7 @@
 
   <modules>
     <module>slim-job-runner-core</module>
+    <module>slim-job-runner-inmemory</module>
   </modules>
 
   <properties>
