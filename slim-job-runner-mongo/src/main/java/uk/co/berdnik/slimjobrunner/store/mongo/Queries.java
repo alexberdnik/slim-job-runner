@@ -10,7 +10,6 @@ import com.mongodb.client.model.Sorts;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
@@ -48,7 +47,6 @@ final class Queries {
     private static final String F_LAST_ERROR = "last_error";
 
     static final String NOW_REF = "$$NOW";
-
 
     private static final String ERROR_REQUEUED = "job re-queued after processing timeout";
     private static final String ERROR_RETRIES_EXHAUSTED = "job failed after exhausting retries";
@@ -95,11 +93,7 @@ final class Queries {
                             atNow(F_UPDATED_AT),
                             inc(F_VERSION),
                             inc(F_ATTEMPTS)),
-                    unset(
-                        F_SCHEDULED_AT,
-                        F_CLAIMED_UNTIL,
-                        F_CLAIMED_BY,
-                        F_LAST_ERROR));
+                    unset(F_SCHEDULED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_LAST_ERROR));
 
     /** Re-queue after a processing timeout: due immediately, one attempt consumed. */
     static final List<Bson> REQUEUE_PIPELINE =
@@ -117,13 +111,15 @@ final class Queries {
 
     private Queries() {}
 
-    static Bson byId(final ObjectId id) {
-        return Filters.eq(F_ID, id);
+    static Bson byId(final String id) {
+        // ignore invalid objectId
+        final var objectId = ObjectId.isValid(id) ? new ObjectId(id) : new ObjectId();
+        return Filters.eq(F_ID, objectId);
     }
 
     /** The job with the given hex id that also matches the given condition. */
     static Bson byId(final String id, final Bson condition) {
-        return Filters.and(byId(new ObjectId(id)), condition);
+        return Filters.and(byId(id), condition);
     }
 
     /** Jobs claimed by the given node and still {@code PROCESSING}. */
@@ -185,9 +181,7 @@ final class Queries {
                 set(
                         field(F_STATE, State.PROCESSING.name()),
                         atNow(F_UPDATED_AT),
-                        field(
-                            F_CLAIMED_UNTIL,
-                                op("$add", NOW_REF, ref(F_MAX_TIMEOUT_MS))),
+                        field(F_CLAIMED_UNTIL, op("$add", NOW_REF, ref(F_MAX_TIMEOUT_MS))),
                         field(F_CLAIMED_BY, nodeId),
                         inc(F_VERSION)),
                 unset(F_LAST_ERROR));
@@ -196,7 +190,6 @@ final class Queries {
     static MongoJob toJob(final Document document) {
         return new MongoJob(document);
     }
-
 
     /** Field reference usable inside an aggregation expression, e.g. {@code "$attempts"}. */
     private static String ref(final String field) {
@@ -227,19 +220,16 @@ final class Queries {
     }
 
     public record MongoJob(String id, JobDetails details, JobOptions options, int attempts)
-        implements Job {
+            implements Job {
         @SuppressWarnings("unchecked")
-        public MongoJob(final Document doc) {
+        MongoJob(final Document doc) {
             this(
-                doc.getObjectId(F_ID).toHexString(),
-                new JobDetails(
-                    doc.getString(F_TYPE),
-                    doc.get(F_PARAMS, Map.class)),
-                new JobOptions(
-                    doc.getInteger(F_MAX_RETRIES),
-                    Duration.ofMillis(doc.getLong(F_MAX_TIMEOUT_MS))),
-                doc.getInteger(F_ATTEMPTS));
+                    doc.getObjectId(F_ID).toHexString(),
+                    new JobDetails(doc.getString(F_TYPE), doc.get(F_PARAMS, Map.class)),
+                    new JobOptions(
+                            doc.getInteger(F_MAX_RETRIES),
+                            Duration.ofMillis(doc.getLong(F_MAX_TIMEOUT_MS))),
+                    doc.getInteger(F_ATTEMPTS));
         }
     }
-
 }

@@ -25,7 +25,6 @@ import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
@@ -137,11 +136,11 @@ public final class MongoStorageProvider implements StorageProvider {
 
     @Override
     public String newJob(final Duration delay, final JobDetails details, final JobOptions options) {
-        final var id = new ObjectId();
+        final var id = new ObjectId().toHexString();
         final var fields = Queries.newJobDocument(delay, details, options);
         jobs.updateOne(byId(id), writeDocumentPipeline(fields), new UpdateOptions().upsert(true));
         jobUpdated(new Document(fields).append(F_ID, id));
-        return id.toHexString();
+        return id;
     }
 
     @Override
@@ -149,7 +148,7 @@ public final class MongoStorageProvider implements StorageProvider {
         if (!ObjectId.isValid(id)) {
             return null;
         }
-        return jobs.find(byId(new ObjectId(id))).map(Queries::toJob).first();
+        return jobs.find(byId(id)).map(Queries::toJob).first();
     }
 
     @Override
