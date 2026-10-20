@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.spi.inmemory;
+package uk.co.berdnik.slimjobrunner.store.inmemory;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
-import uk.co.berdnik.slimjobrunner.spi.inmemory.InMemoryJob.JobState;
+import uk.co.berdnik.slimjobrunner.store.inmemory.InMemoryJob.JobState;
 
 final class InMemoryStorageProviderTest {
 
@@ -30,7 +30,8 @@ final class InMemoryStorageProviderTest {
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final ConcurrentMap<String, InMemoryJob> jobs = new ConcurrentHashMap<>();
-    private final InMemoryStorageProvider storage = new InMemoryStorageProvider(jobs, clock);
+    private final InMemoryStorageProvider storage =
+            new InMemoryStorageProvider("test-node", jobs, clock);
 
     private final JobDetails details = new JobDetails("test-job", Map.of());
     private final JobOptions options = new JobOptions(10, Duration.ofMinutes(1));
@@ -91,7 +92,7 @@ final class InMemoryStorageProviderTest {
         final var dueId = newJob(Duration.ZERO);
         final var futureId = newJob(Duration.ofMinutes(10));
 
-        final var result = storage.fetchDueAndClaim(10, Duration.ofMinutes(1));
+        final var result = storage.fetchDueAndClaim(10);
 
         assertEquals(List.of(dueId), result.stream().map(Job::id).toList());
 
@@ -106,7 +107,7 @@ final class InMemoryStorageProviderTest {
     void fetchDueAndClaimIncludesJobsScheduledExactlyNow() {
         final var id = newJob(Duration.ZERO);
 
-        final var result = storage.fetchDueAndClaim(10, Duration.ofMinutes(1));
+        final var result = storage.fetchDueAndClaim(10);
 
         assertEquals(List.of(id), result.stream().map(Job::id).toList());
     }
@@ -115,24 +116,14 @@ final class InMemoryStorageProviderTest {
     void fetchDueAndClaimReturnsEmptyWhenLimitIsZero() {
         newJob(Duration.ZERO);
 
-        assertTrue(storage.fetchDueAndClaim(0, Duration.ofMinutes(1)).isEmpty());
+        assertTrue(storage.fetchDueAndClaim(0).isEmpty());
     }
 
     @Test
     void fetchDueAndClaimReturnsEmptyWhenLimitIsNegative() {
         newJob(Duration.ZERO);
 
-        assertTrue(storage.fetchDueAndClaim(-1, Duration.ofMinutes(1)).isEmpty());
-    }
-
-    @Test
-    void fetchDueAndClaimRejectsNonPositiveClaimTimeout() {
-        assertThrows(
-                IllegalArgumentException.class, () -> storage.fetchDueAndClaim(1, Duration.ZERO));
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> storage.fetchDueAndClaim(1, Duration.ofSeconds(-1)));
+        assertTrue(storage.fetchDueAndClaim(-1).isEmpty());
     }
 
     @Test
@@ -141,7 +132,7 @@ final class InMemoryStorageProviderTest {
         newJob(Duration.ZERO);
         newJob(Duration.ZERO);
 
-        final var result = storage.fetchDueAndClaim(2, Duration.ofMinutes(1));
+        final var result = storage.fetchDueAndClaim(2);
 
         assertEquals(2, result.size());
         assertEquals(2, result.stream().map(Job::id).distinct().count());
@@ -151,7 +142,7 @@ final class InMemoryStorageProviderTest {
     void fetchDueAndClaimOrdersJobsByScheduledTimeThenCreationTime() {
         final var later = newJob(Duration.ofMinutes(10));
         final var earlier = newJob(Duration.ofMinutes(5));
-        final var result = storage.fetchDueAndClaim(10, Duration.ofMinutes(1));
+        final var result = storage.fetchDueAndClaim(10);
 
         assertEquals(0, result.size());
 
@@ -163,8 +154,8 @@ final class InMemoryStorageProviderTest {
     void fetchDueAndClaimDoesNotClaimSameJobTwice() {
         final var id = newJob(Duration.ZERO);
 
-        final var first = storage.fetchDueAndClaim(10, Duration.ofMinutes(1));
-        final var second = storage.fetchDueAndClaim(10, Duration.ofMinutes(1));
+        final var first = storage.fetchDueAndClaim(10);
+        final var second = storage.fetchDueAndClaim(10);
 
         assertEquals(List.of(id), first.stream().map(Job::id).toList());
         assertTrue(second.isEmpty());
@@ -173,7 +164,7 @@ final class InMemoryStorageProviderTest {
     @Test
     void releaseReturnsClaimedJobToScheduledState() {
         final var id = newJob(Duration.ZERO);
-        storage.fetchDueAndClaim(1, Duration.ofMinutes(1));
+        storage.fetchDueAndClaim(1);
 
         storage.release(id);
 
@@ -201,7 +192,7 @@ final class InMemoryStorageProviderTest {
     @Test
     void markSucceededRemovesClaimedJob() {
         final var id = newJob(Duration.ZERO);
-        storage.fetchDueAndClaim(1, Duration.ofMinutes(1));
+        storage.fetchDueAndClaim(1);
         storage.markSucceeded(id);
 
         assertNull(storage.findById(id));
@@ -210,7 +201,7 @@ final class InMemoryStorageProviderTest {
     @Test
     void markFailedRemovesClaimedJob() {
         final var id = newJob(Duration.ZERO);
-        storage.fetchDueAndClaim(1, Duration.ofMinutes(1));
+        storage.fetchDueAndClaim(1);
 
         storage.markFailed(id, "processing failed");
 
@@ -250,7 +241,7 @@ final class InMemoryStorageProviderTest {
     @Test
     void markRescheduledSchedulesRetryAndIncrementsAttempts() {
         final var id = newJob(Duration.ZERO);
-        storage.fetchDueAndClaim(1, Duration.ofMinutes(1));
+        storage.fetchDueAndClaim(1);
 
         storage.markRescheduled(id, "temporary error", Duration.ofMinutes(5));
 
@@ -267,7 +258,7 @@ final class InMemoryStorageProviderTest {
     @Test
     void markRescheduledAllowsZeroRetryDelay() {
         final var id = newJob(Duration.ZERO);
-        storage.fetchDueAndClaim(1, Duration.ofMinutes(1));
+        storage.fetchDueAndClaim(1);
 
         storage.markRescheduled(id, "retry", Duration.ZERO);
 
@@ -296,20 +287,13 @@ final class InMemoryStorageProviderTest {
     void requeueOrphanedJobsReturnsZeroWhenNoJobsAreClaimed() {
         newJob(Duration.ZERO);
 
-        assertEquals(0, storage.requeueOrphanedJobs(Duration.ofMinutes(1)));
-    }
-
-    @Test
-    void requeueOrphanedJobsRejectsNegativeClaimTimeout() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> storage.requeueOrphanedJobs(Duration.ofSeconds(-1)));
+        assertEquals(0, storage.requeueOrphanedJobs());
     }
 
     @Test
     void requeueOrphanedJobsReleasesExpiredClaims() {
         final String id = newJob(Duration.ZERO);
-        storage.fetchDueAndClaim(1, Duration.ofMinutes(1));
+        storage.fetchDueAndClaim(1);
 
         final InMemoryJob claimed = job(id);
 
@@ -329,7 +313,7 @@ final class InMemoryStorageProviderTest {
 
         jobs.put(id, expiredClaim);
 
-        final int requeued = storage.requeueOrphanedJobs(Duration.ZERO);
+        final int requeued = storage.requeueOrphanedJobs();
 
         assertEquals(1, requeued);
         assertEquals(InMemoryJob.JobState.SCHEDULED, job(id).state());

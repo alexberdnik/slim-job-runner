@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.spi.inmemory;
+package uk.co.berdnik.slimjobrunner.store.inmemory;
 
 import static java.util.Objects.requireNonNull;
 
@@ -19,16 +19,17 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 public final class InMemoryStorageProvider implements StorageProvider {
     private static final Comparator<InMemoryJob> JOB_COMPARATOR =
             Comparator.comparing(InMemoryJob::scheduledAt).thenComparing(InMemoryJob::createdAt);
-    private final String nodeId = UUID.randomUUID().toString();
+    private final String nodeId;
     private final ConcurrentMap<String, InMemoryJob> jobs;
     private final Clock clock;
 
     public InMemoryStorageProvider() {
-        this(new ConcurrentHashMap<>(), Clock.systemUTC());
+        this(UUID.randomUUID().toString(), new ConcurrentHashMap<>(), Clock.systemUTC());
     }
 
     public InMemoryStorageProvider(
-            final ConcurrentMap<String, InMemoryJob> jobs, final Clock clock) {
+            final String nodeId, final ConcurrentMap<String, InMemoryJob> jobs, final Clock clock) {
+        this.nodeId = requireNonNull(nodeId, "nodeId");
         this.jobs = requireNonNull(jobs, "jobs");
         this.clock = requireNonNull(clock, "clock");
     }
@@ -59,12 +60,9 @@ public final class InMemoryStorageProvider implements StorageProvider {
     }
 
     @Override
-    public List<Job> fetchDueAndClaim(final int limit, final Duration claimTimeout) {
+    public List<Job> fetchDueAndClaim(final int limit) {
         if (limit <= 0) {
             return List.of();
-        }
-        if (!claimTimeout.isPositive()) {
-            throw new IllegalArgumentException("claimTimeout must be positive");
         }
         final var result = new ArrayList<Job>();
         final var now = clock.instant();
@@ -81,7 +79,7 @@ public final class InMemoryStorageProvider implements StorageProvider {
                                 job.createdAt(),
                                 job.scheduledAt(),
                                 now,
-                                now.plus(claimTimeout),
+                                now.plus(job.options().maxTimeout()),
                                 nodeId,
                                 job.attempts(),
                                 job.lastError());
@@ -146,10 +144,7 @@ public final class InMemoryStorageProvider implements StorageProvider {
     }
 
     @Override
-    public int requeueOrphanedJobs(final Duration claimTimeout) {
-        if (claimTimeout.isNegative()) {
-            throw new IllegalArgumentException("claimTimeout must be positive or zero");
-        }
+    public int requeueOrphanedJobs() {
         int result = 0;
         final var now = clock.instant();
         for (final var job : jobs.values()) {

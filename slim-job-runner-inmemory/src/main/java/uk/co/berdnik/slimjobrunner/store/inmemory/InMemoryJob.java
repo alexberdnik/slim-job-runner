@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.spi.inmemory;
+package uk.co.berdnik.slimjobrunner.store.inmemory;
 
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;

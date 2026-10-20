@@ -21,6 +21,6 @@ final class CleanOrphanedJobsTaskTest {
                                 10, Duration.ZERO, Duration.ofSeconds(1), Duration.ZERO));
         task.cleanOrphanedJobs();
 
-        verify(storage, timeout(1000).atLeastOnce()).requeueOrphanedJobs(Duration.ofSeconds(2));
+        verify(storage, timeout(1000).atLeastOnce()).requeueOrphanedJobs();
     }
 }

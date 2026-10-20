@@ -8,11 +8,4 @@ public interface Job {
     JobOptions options();
 
     int attempts();
-
-    enum State {
-        SCHEDULED,
-        PROCESSING,
-        SUCCEEDED,
-        FAILED
-    }
 }

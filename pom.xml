@@ -14,6 +14,7 @@
   <modules>
     <module>slim-job-runner-core</module>
     <module>slim-job-runner-inmemory</module>
+    <module>slim-job-runner-mongo</module>
   </modules>
 
   <properties>
@@ -52,6 +53,14 @@
         <groupId>org.mockito</groupId>
         <artifactId>mockito-bom</artifactId>
         <version>5.24.0</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>org.mongodb</groupId>
+        <artifactId>mongodb-driver-bom</artifactId>
+        <version>5.13.0</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>

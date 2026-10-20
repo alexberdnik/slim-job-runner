@@ -13,15 +13,38 @@ public interface StorageProvider {
 
     @Nullable Job findById(String id);
 
-    List<Job> fetchDueAndClaim(int limit, Duration claimTimeout);
+    List<Job> fetchDueAndClaim(int limit);
 
+    /**
+     * Release the job because job runner didn't have a capacity to run it.
+     *
+     * @param id job id.
+     */
     void release(String id);
 
+    /**
+     * Successfully complete the job. Storage may complete the job even if its lease expired, and it
+     * is currently processed by another node. Increments attempts counter.
+     *
+     * @param id job id.
+     */
     void markSucceeded(String id);
 
+    /**
+     * Complete the job and mark it as failed. Storage may complete the job even if its lease
+     * expired, and it is currently processed by another node. Increments attempts counter.
+     *
+     * @param id job id.
+     */
     void markFailed(String id, String error);
 
+    /**
+     * Reschedule the job. Increments attempts counter.
+     *
+     * @param id job id.
+     */
     void markRescheduled(String id, String error, Duration retryDelay);
 
-    int requeueOrphanedJobs(Duration claimTimeout);
+    /** Requeue orphaned jobs. Increments attempts counter. */
+    int requeueOrphanedJobs();
 }

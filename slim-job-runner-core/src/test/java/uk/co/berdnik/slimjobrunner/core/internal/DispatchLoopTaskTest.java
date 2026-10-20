@@ -2,7 +2,6 @@ package uk.co.berdnik.slimjobrunner.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -30,28 +29,27 @@ final class DispatchLoopTaskTest {
     private final ManualExecutor executor = new ManualExecutor();
     private final Semaphore slots = new Semaphore(2);
     private final DispatchLoopTask task =
-            new DispatchLoopTask(
-                    executor, storage, jobProcessor, jobAdded, slots, Duration.ZERO, 0);
+            new DispatchLoopTask(executor, storage, jobProcessor, jobAdded, slots, 0);
 
     @Test
     void submitsFetchedJobs() {
         final var job1 = job("1");
         final var job2 = job("2");
 
-        when(storage.fetchDueAndClaim(eq(2), any())).thenReturn(List.of(job1, job2));
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job1, job2));
 
         final var submitted = task.dispatch();
 
         assertEquals(2, submitted);
         assertEquals(2, executor.queuedTasks());
-        verify(storage).fetchDueAndClaim(eq(2), any());
+        verify(storage).fetchDueAndClaim(eq(2));
     }
 
     @Test
     void restoresSlotAfterProcessingCompletes() {
         final var job = job("1");
 
-        when(storage.fetchDueAndClaim(eq(2), any())).thenReturn(List.of(job));
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
 
         task.dispatch();
 
@@ -79,7 +77,7 @@ final class DispatchLoopTaskTest {
                         new JobScheduler.Options(2, Duration.ZERO, Duration.ZERO, Duration.ZERO));
 
         final var job = job("1");
-        when(storage.fetchDueAndClaim(eq(2), any())).thenReturn(List.of(job));
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
 
         final int submitted = task.dispatch();
 
@@ -92,7 +90,7 @@ final class DispatchLoopTaskTest {
     void restoresSlotWhenProcessorThrows() {
         final var job = job("1");
 
-        when(storage.fetchDueAndClaim(eq(2), any())).thenReturn(List.of(job));
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
 
         doThrow(new RuntimeException("processing failed")).when(jobProcessor).processJob(job);
 
@@ -105,7 +103,7 @@ final class DispatchLoopTaskTest {
 
     @Test
     void restoresAllSlotsWhenStorageFails() {
-        when(storage.fetchDueAndClaim(eq(2), any()))
+        when(storage.fetchDueAndClaim(eq(2)))
                 .thenThrow(new RuntimeException("storage unavailable"));
 
         final int submitted = task.dispatch();

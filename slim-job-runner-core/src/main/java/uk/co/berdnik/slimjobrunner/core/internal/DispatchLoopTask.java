@@ -2,7 +2,6 @@ package uk.co.berdnik.slimjobrunner.core.internal;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -19,7 +18,6 @@ public final class DispatchLoopTask implements Runnable {
     private final JobProcessor jobProcessor;
     private final Signal jobAdded;
     private final Semaphore availableSlots;
-    private final Duration processingTimeout;
     private final long pollIntervalMs;
 
     public DispatchLoopTask(
@@ -34,7 +32,6 @@ public final class DispatchLoopTask implements Runnable {
                 jobProcessor,
                 jobAdded,
                 new Semaphore(schedulerOptions.maxConcurrentJobs()),
-                schedulerOptions.processingTimeout(),
                 schedulerOptions.pollInterval().toMillis());
     }
 
@@ -44,14 +41,12 @@ public final class DispatchLoopTask implements Runnable {
             final JobProcessor jobProcessor,
             final Signal jobAdded,
             final Semaphore availableSlots,
-            final Duration processingTimeout,
             final long pollIntervalMs) {
         this.executor = executor;
         this.storage = storage;
         this.jobProcessor = jobProcessor;
         this.jobAdded = jobAdded;
         this.availableSlots = availableSlots;
-        this.processingTimeout = processingTimeout;
         this.pollIntervalMs = pollIntervalMs;
     }
 
@@ -109,7 +104,7 @@ public final class DispatchLoopTask implements Runnable {
             return List.of();
         }
         try {
-            return storage.fetchDueAndClaim(maxJobsToSchedule, processingTimeout);
+            return storage.fetchDueAndClaim(maxJobsToSchedule);
         } catch (final RuntimeException e) {
             LOGGER.log(Level.ERROR, "fetchDueAndClaim: storage failure", e);
             return List.of();

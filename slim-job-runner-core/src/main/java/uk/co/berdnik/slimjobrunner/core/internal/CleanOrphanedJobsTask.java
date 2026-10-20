@@ -12,14 +12,12 @@ public final class CleanOrphanedJobsTask implements Runnable {
     private static final Logger LOGGER = System.getLogger(CleanOrphanedJobsTask.class.getName());
     private final StorageProvider storage;
     private final Duration cleanupInterval;
-    private final Duration orphanedTimeout;
 
     CleanOrphanedJobsTask(
             final StorageProvider storage, final JobScheduler.Options schedulerOptions) {
         this.storage = requireNonNull(storage, "storage");
         requireNonNull(schedulerOptions, "schedulerOptions");
         this.cleanupInterval = schedulerOptions.cleanupInterval();
-        this.orphanedTimeout = schedulerOptions.processingTimeout().multipliedBy(2);
     }
 
     @Override
@@ -39,7 +37,7 @@ public final class CleanOrphanedJobsTask implements Runnable {
     }
 
     void cleanOrphanedJobs() {
-        final int requeued = storage.requeueOrphanedJobs(orphanedTimeout);
+        final int requeued = storage.requeueOrphanedJobs();
         if (requeued > 0) {
             LOGGER.log(Level.DEBUG, "cleanOrphanedJobs: {0} requeued", requeued);
         }

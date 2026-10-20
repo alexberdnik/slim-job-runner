@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.spi.inmemory;
+package uk.co.berdnik.slimjobrunner.store.inmemory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
