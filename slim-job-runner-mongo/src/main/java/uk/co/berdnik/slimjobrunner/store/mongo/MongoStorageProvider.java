@@ -60,28 +60,28 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *       <td>{@code FAILED}</td>
  *     </tr>
  *     <tr>
- *       <th scope="row">{@code scheduledAt}</th>
+ *       <th scope="row">{@code scheduled_at}</th>
  *       <td>present</td>
  *       <td>present <sup>1</sup></td>
  *       <td>absent</td>
  *       <td>absent</td>
  *     </tr>
  *     <tr>
- *       <th scope="row">{@code claimedUntil}</th>
+ *       <th scope="row">{@code claimed_until}</th>
  *       <td>absent</td>
  *       <td>present</td>
  *       <td>absent</td>
  *       <td>absent</td>
  *     </tr>
  *     <tr>
- *       <th scope="row">{@code claimedBy}</th>
+ *       <th scope="row">{@code claimed_by}</th>
  *       <td>absent</td>
  *       <td>present</td>
  *       <td>absent</td>
  *       <td>absent</td>
  *     </tr>
  *     <tr>
- *       <th scope="row">{@code lastError}</th>
+ *       <th scope="row">{@code last_error}</th>
  *       <td>may be present</td>
  *       <td>absent</td>
  *       <td>absent</td>
@@ -103,7 +103,7 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *     </tr>
  *     <tr>
  *       <th scope="row">
- *         {@code createdAt}, {@code updatedAt}, {@code type},
+ *         {@code created_at}, {@code updated_at}, {@code type},
  *         {@code params}, {@code max_retries}, {@code max_timeout_ms}
  *       </th>
  *       <td>always</td>
@@ -114,8 +114,8 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *   </tbody>
  * </table>
  *
- * <p><sup>1</sup> {@code scheduledAt} is <em>not</em> unset when a job is claimed, so its presence
- * alone does not imply {@code SCHEDULED}. Use {@code claimedBy} to disambiguate.
+ * <p><sup>1</sup> {@code scheduled_at} is <em>not</em> unset when a job is claimed, so its presence
+ * alone does not imply {@code SCHEDULED}. Use {@code claimed_by} to disambiguate.
  */
 public final class MongoStorageProvider implements StorageProvider {
     private static final System.Logger LOGGER =
@@ -199,6 +199,9 @@ public final class MongoStorageProvider implements StorageProvider {
 
     @Override
     public void markRescheduled(final String id, final String error, final Duration retryDelay) {
+        if (retryDelay.isNegative()) {
+            throw new IllegalArgumentException("retryDelay must not be negative");
+        }
         final var job =
                 jobs.findOneAndUpdate(
                         byId(id, claimedByMeProcessingFilter),

@@ -12,7 +12,7 @@ public record InMemoryJob(
         JobDetails details,
         JobOptions options,
         Instant createdAt,
-        Instant scheduledAt,
+        @Nullable Instant scheduledAt,
         Instant updatedAt,
         @Nullable Instant claimedUntil,
         @Nullable String claimedBy,
@@ -21,6 +21,12 @@ public record InMemoryJob(
         implements Job {
     public enum JobState {
         SCHEDULED,
-        PROCESSING
+        PROCESSING,
+        SUCCEEDED,
+        FAILED;
+
+        public boolean isTerminal() {
+            return this == SUCCEEDED || this == FAILED;
+        }
     }
 }

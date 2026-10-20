@@ -63,6 +63,11 @@
       <artifactId>de.flapdoodle.commons.reverse</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>uk.co.berdnik</groupId>
+      <artifactId>slim-job-runner-storage-tck</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

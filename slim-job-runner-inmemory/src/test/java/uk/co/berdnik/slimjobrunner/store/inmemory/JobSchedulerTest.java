@@ -1,12 +1,14 @@
 package uk.co.berdnik.slimjobrunner.store.inmemory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,7 +33,9 @@ final class JobSchedulerTest {
             new JobScheduler.Options(
                     4, Duration.ofMillis(10), Duration.ofSeconds(10), Duration.ofHours(1));
 
-    private final InMemoryStorageProvider storage = new InMemoryStorageProvider();
+    private final ConcurrentMap<String, InMemoryJob> jobs = new ConcurrentHashMap<>();
+    private final InMemoryStorageProvider storage =
+            new InMemoryStorageProvider("test-node", jobs, Clock.systemUTC());
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @AfterEach
@@ -57,7 +61,7 @@ final class JobSchedulerTest {
 
             await(latch);
             assertEquals(details, received.get());
-            awaitJobRemoved(id);
+            awaitJobCompleted(id);
         }
     }
 
@@ -75,7 +79,7 @@ final class JobSchedulerTest {
             assertTrue(
                     Duration.between(scheduledAt, Instant.now()).compareTo(delay) >= 0,
                     "job ran before its delay had elapsed");
-            awaitJobRemoved(id);
+            awaitJobCompleted(id);
         }
     }
 
@@ -100,7 +104,7 @@ final class JobSchedulerTest {
                             new JobOptions(3, Duration.ofSeconds(10)));
 
             await(latch);
-            awaitJobRemoved(id);
+            awaitJobCompleted(id);
             assertEquals(2, attempts.get());
         }
     }
@@ -122,7 +126,7 @@ final class JobSchedulerTest {
                             new JobDetails("doomed-job", Map.of()),
                             new JobOptions(5, Duration.ofSeconds(10)));
 
-            awaitJobRemoved(id);
+            awaitJobCompleted(id);
             assertEquals(1, attempts.get());
         }
     }
@@ -147,7 +151,7 @@ final class JobSchedulerTest {
                             new JobOptions(2, Duration.ofSeconds(10)));
 
             await(latch);
-            awaitJobRemoved(id);
+            awaitJobCompleted(id);
             assertEquals(3, attempts.get());
         }
     }
@@ -222,11 +226,16 @@ final class JobSchedulerTest {
                 "jobs did not complete within " + AWAIT_TIMEOUT);
     }
 
-    private void awaitJobRemoved(final String id) throws InterruptedException {
+    private void awaitJobCompleted(final String id) throws InterruptedException {
         final var deadline = System.nanoTime() + AWAIT_TIMEOUT.toNanos();
-        while (storage.findById(id) != null && System.nanoTime() < deadline) {
+        while (!isCompleted(id) && System.nanoTime() < deadline) {
             Thread.sleep(10);
         }
-        assertNull(storage.findById(id), () -> "job was not removed: " + id);
+        assertTrue(isCompleted(id), () -> "job did not complete: " + id);
+    }
+
+    private boolean isCompleted(final String id) {
+        final var job = jobs.get(id);
+        return job != null && job.state().isTerminal();
     }
 }

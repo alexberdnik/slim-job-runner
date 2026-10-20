@@ -7,6 +7,12 @@ import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 
+/**
+ * Storage of scheduled jobs.
+ *
+ * <p>Implementations are verified against the storage contract suite in {@code
+ * uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest}.
+ */
 public interface StorageProvider {
 
     String newJob(Duration delay, JobDetails details, JobOptions options);

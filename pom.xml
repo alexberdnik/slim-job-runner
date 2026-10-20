@@ -13,6 +13,7 @@
 
   <modules>
     <module>slim-job-runner-core</module>
+    <module>slim-job-runner-storage-tck</module>
     <module>slim-job-runner-inmemory</module>
     <module>slim-job-runner-mongo</module>
   </modules>
@@ -75,6 +76,12 @@
       <dependency>
         <groupId>uk.co.berdnik</groupId>
         <artifactId>slim-job-runner-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+
+      <dependency>
+        <groupId>uk.co.berdnik</groupId>
+        <artifactId>slim-job-runner-storage-tck</artifactId>
         <version>${project.version}</version>
       </dependency>
 
