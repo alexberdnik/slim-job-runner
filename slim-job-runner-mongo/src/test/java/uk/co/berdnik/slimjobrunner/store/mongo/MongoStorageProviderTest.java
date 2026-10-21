@@ -12,10 +12,14 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Filters;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executors;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.jspecify.annotations.Nullable;
@@ -160,6 +164,38 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
                 before, Instant.now(), requireNonNull(stored.getDate(SCHEDULED_AT)).toInstant());
         assertEquals(3, stored.getInteger(VERSION));
         assertEquals("job re-queued after processing timeout", stored.getString(LAST_ERROR));
+    }
+
+    @Test
+    void concurrentBatchClaimsHandOutEachJobExactlyOnce() throws Exception {
+        final var expected = new HashSet<String>();
+        for (int i = 0; i < 40; i++) {
+            expected.add(newJob(Duration.ZERO));
+        }
+
+        final var claimed = new ArrayList<String>();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var tasks =
+                    List.of(
+                            executor.submit(() -> claimAll(storage())),
+                            executor.submit(() -> claimAll(otherNode())));
+            for (final var task : tasks) {
+                claimed.addAll(task.get());
+            }
+        }
+
+        assertEquals(claimed.size(), Set.copyOf(claimed).size(), "no job is handed out twice");
+        assertEquals(expected, Set.copyOf(claimed), "every due job is handed out");
+    }
+
+    /** Claims in small batches until the storage runs dry. */
+    private static List<String> claimAll(final StorageProvider provider) {
+        final var claimed = new ArrayList<String>();
+        for (var batch = provider.fetchDueAndClaim(7); !batch.isEmpty(); ) {
+            batch.forEach(job -> claimed.add(job.id()));
+            batch = provider.fetchDueAndClaim(7);
+        }
+        return claimed;
     }
 
     // --------------------------------------------------------------- helpers

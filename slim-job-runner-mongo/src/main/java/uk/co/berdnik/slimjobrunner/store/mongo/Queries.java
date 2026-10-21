@@ -6,8 +6,10 @@ import static com.mongodb.client.model.Aggregates.unset;
 import com.mongodb.client.model.Field;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Indexes;
+import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Sorts;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.bson.Document;
@@ -32,7 +34,7 @@ final class Queries {
     }
 
     static final String F_ID = "_id";
-    private static final String F_VERSION = "version";
+    static final String F_VERSION = "version";
     private static final String F_STATE = "state";
     private static final String F_TYPE = "type";
     private static final String F_PARAMS = "params";
@@ -76,6 +78,8 @@ final class Queries {
             Filters.and(ORPHANED_FILTER, expr("$gte", ref(F_ATTEMPTS), ref(F_MAX_RETRIES)));
 
     static final Bson SCHEDULED_AT_SORT = Sorts.ascending(F_SCHEDULED_AT);
+
+    static final Bson CANDIDATE_PROJECTION = Projections.include(F_ID, F_VERSION);
 
     private static final List<String> CLAIM_FIELDS = List.of(F_CLAIMED_AT, F_CLAIMED_BY);
 
@@ -128,6 +132,20 @@ final class Queries {
     /** Jobs claimed by the given node and still {@code PROCESSING}. */
     static Bson claimedByMeProcessingFilter(final String nodeId) {
         return Filters.and(PROCESSING_FILTER, Filters.eq(F_CLAIMED_BY, nodeId));
+    }
+
+    /**
+     * The candidate jobs of one claim batch that are still due. The state and the due date are
+     * re-checked by the server for every document, so a candidate taken by another node in the
+     * meantime is skipped rather than taken over.
+     */
+    static Bson claimCandidatesFilter(final Collection<ObjectId> ids) {
+        return Filters.and(Filters.in(F_ID, ids), DUE_FILTER);
+    }
+
+    /** The given jobs, if they are still held as {@code PROCESSING} by the given node. */
+    static Bson claimedByMeFilter(final String nodeId, final Collection<ObjectId> ids) {
+        return Filters.and(claimedByMeProcessingFilter(nodeId), Filters.in(F_ID, ids));
     }
 
     /**
