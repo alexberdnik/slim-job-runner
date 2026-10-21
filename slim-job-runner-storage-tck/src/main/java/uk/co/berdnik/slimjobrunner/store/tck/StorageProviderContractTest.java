@@ -93,7 +93,7 @@ public abstract class StorageProviderContractTest {
         storage = createProvider(NODE_ID);
     }
 
-    // ------------------------------------------------------------------ newJob
+    // newJob
 
     @Test
     void newJobSchedulesJob() {
@@ -132,7 +132,7 @@ public abstract class StorageProviderContractTest {
         assertEquals(2, inspector().findAll().size());
     }
 
-    // --------------------------------------------------------------- findById
+    // findById
 
     @Test
     void findByIdReturnsQueuedJob() {

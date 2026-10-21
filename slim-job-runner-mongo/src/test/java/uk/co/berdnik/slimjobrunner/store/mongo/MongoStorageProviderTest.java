@@ -2,6 +2,7 @@ package uk.co.berdnik.slimjobrunner.store.mongo;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.mongodb.client.MongoClient;
@@ -49,7 +50,7 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     private static final String MAX_TIMEOUT_MS = "max_timeout_ms";
     private static final String CREATED_AT = "created_at";
     private static final String SCHEDULED_AT = "scheduled_at";
-    private static final String CLAIMED_UNTIL = "claimed_until";
+    private static final String CLAIMED_AT = "claimed_at";
     private static final String CLAIMED_BY = "claimed_by";
     private static final String ATTEMPTS = "attempts";
     private static final String LAST_ERROR = "last_error";
@@ -132,11 +133,14 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     }
 
     @Test
-    void claimAndCompletionIncrementVersion() {
+    void claimStampsClaimedAtAndCompletionIncrementsVersion() {
         final var id = newJob(Duration.ZERO);
 
         storage().fetchDueAndClaim(10);
-        assertEquals(2, rawJob(id).getInteger(VERSION));
+        final var claimed = rawJob(id);
+        assertEquals(2, claimed.getInteger(VERSION));
+        assertNotNull(claimed.getDate(CLAIMED_AT), "the claim time is persisted");
+        assertFalse(claimed.containsKey("claimed_until"), "the deadline is not persisted");
 
         storage().markSucceeded(id);
         assertEquals(3, rawJob(id).getInteger(VERSION));
@@ -193,7 +197,12 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
 
         @Override
         public void expireClaim(final String id, final Instant expiredAt) {
-            setDate(id, CLAIMED_UNTIL, expiredAt);
+            final var stored = jobs().find(Filters.eq(ID, new ObjectId(id))).first();
+            if (stored == null) {
+                return;
+            }
+            // the provider derives the deadline as claimed_at + max_timeout_ms
+            setDate(id, CLAIMED_AT, expiredAt.minusMillis(stored.getLong(MAX_TIMEOUT_MS)));
         }
 
         @Override
@@ -213,10 +222,16 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
                     StoredJob.State.valueOf(stored.getString(STATE)),
                     requireNonNull(stored.getDate(CREATED_AT)).toInstant(),
                     instant(stored.getDate(SCHEDULED_AT)),
-                    instant(stored.getDate(CLAIMED_UNTIL)),
+                    claimDeadline(stored),
                     stored.getString(CLAIMED_BY),
                     stored.getInteger(ATTEMPTS),
                     stored.getString(LAST_ERROR));
+        }
+
+        /** {@code claimed_at + max_timeout_ms}, the deadline the provider compares against. */
+        private static @Nullable Instant claimDeadline(final Document stored) {
+            final var claimedAt = instant(stored.getDate(CLAIMED_AT));
+            return claimedAt == null ? null : claimedAt.plusMillis(stored.getLong(MAX_TIMEOUT_MS));
         }
 
         private static @Nullable Instant instant(final @Nullable Date date) {

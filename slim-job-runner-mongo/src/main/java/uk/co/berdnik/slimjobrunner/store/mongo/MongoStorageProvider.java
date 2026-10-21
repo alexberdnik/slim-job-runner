@@ -6,7 +6,7 @@ import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.DUE_FILTER;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.EXHAUSTED_ORPHAN_FILTER;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.FAIL_ORPHANED_PIPELINE;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.F_ID;
-import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.IDX_CLAIMED_UNTIL;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.IDX_CLAIMED_AT;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.IDX_SCHEDULED_AT;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.RELEASE_PIPELINE;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.REQUEUEABLE_ORPHAN_FILTER;
@@ -67,7 +67,7 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *       <td>absent</td>
  *     </tr>
  *     <tr>
- *       <th scope="row">{@code claimed_until}</th>
+ *       <th scope="row">{@code claimed_at}</th>
  *       <td>absent</td>
  *       <td>present</td>
  *       <td>absent</td>
@@ -116,6 +116,9 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *
  * <p><sup>1</sup> {@code scheduled_at} is <em>not</em> unset when a job is claimed, so its presence
  * alone does not imply {@code SCHEDULED}. Use {@code claimed_by} to disambiguate.
+ *
+ * <p>The claim expires at {@code claimed_at + max_timeout_ms}, evaluated against the server clock
+ * whenever orphaned jobs are searched for; the deadline itself is not persisted.
  */
 public final class MongoStorageProvider implements StorageProvider {
     private static final System.Logger LOGGER =
@@ -131,7 +134,7 @@ public final class MongoStorageProvider implements StorageProvider {
         this.claimedByMeProcessingFilter = Queries.claimedByMeProcessingFilter(nodeId);
         this.claimPipeline = Queries.claimPipeline(nodeId);
         jobs.createIndex(IDX_SCHEDULED_AT);
-        jobs.createIndex(IDX_CLAIMED_UNTIL);
+        jobs.createIndex(IDX_CLAIMED_AT);
     }
 
     @Override
