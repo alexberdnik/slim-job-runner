@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
@@ -64,11 +63,6 @@ public final class InMemoryStorageProvider implements StorageProvider {
     }
 
     @Override
-    public @Nullable Job findById(final String id) {
-        return jobs.get(id);
-    }
-
-    @Override
     public List<Job> fetchDueAndClaim(final int limit) {
         if (limit <= 0) {
             return List.of();
@@ -118,12 +112,12 @@ public final class InMemoryStorageProvider implements StorageProvider {
 
     @Override
     public void markSucceeded(final String id) {
-        complete(id, InMemoryJob.JobState.SUCCEEDED, null);
+        complete(id);
     }
 
     @Override
     public void markFailed(final String id, final String error) {
-        complete(id, InMemoryJob.JobState.FAILED, error);
+        complete(id);
     }
 
     @Override
@@ -172,27 +166,13 @@ public final class InMemoryStorageProvider implements StorageProvider {
         return result;
     }
 
-    private void complete(
-            final String id, final InMemoryJob.JobState state, final @Nullable String error) {
+    private void complete(final String id) {
         final var job = storedJob(id);
         if (job.state().isTerminal()) {
             throw new StorageException("job is already completed or not found: " + id);
         }
-        jobs.replace(
-                id,
-                job,
-                new InMemoryJob(
-                        job.id(),
-                        state,
-                        job.details(),
-                        job.options(),
-                        job.createdAt(),
-                        null,
-                        clock.instant(),
-                        null,
-                        null,
-                        job.attempts() + 1,
-                        error));
+        jobs.remove(id);
+        ;
     }
 
     private InMemoryJob claimed(final InMemoryJob job, final Instant now) {

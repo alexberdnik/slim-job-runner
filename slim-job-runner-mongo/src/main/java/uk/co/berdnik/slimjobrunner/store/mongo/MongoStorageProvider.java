@@ -147,14 +147,6 @@ public final class MongoStorageProvider implements StorageProvider {
     }
 
     @Override
-    public @Nullable Job findById(final String id) {
-        if (!ObjectId.isValid(id)) {
-            return null;
-        }
-        return jobs.find(byId(id)).map(Queries::toJob).first();
-    }
-
-    @Override
     public List<Job> fetchDueAndClaim(final int limit) {
         // current implementation does N roundtrips, fine for low load.
         final var result = new ArrayList<Job>();

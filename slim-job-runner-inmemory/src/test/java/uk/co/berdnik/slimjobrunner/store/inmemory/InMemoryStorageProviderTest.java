@@ -8,15 +8,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageInspector;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest;
-import uk.co.berdnik.slimjobrunner.store.tck.StoredJob;
 
 /** Runs the storage contract against {@link InMemoryStorageProvider}. */
 final class InMemoryStorageProviderTest extends StorageProviderContractTest {
@@ -62,37 +59,14 @@ final class InMemoryStorageProviderTest extends StorageProviderContractTest {
     void defaultConstructorCreatesUsableStorage() {
         final var storage = new InMemoryStorageProvider();
 
-        final var id = storage.newJob(Duration.ZERO, details(), options());
+        storage.newJob(Duration.ZERO, details(), options());
 
-        assertNotNull(storage.findById(id));
+        assertEquals(1, storage.fetchDueAndClaim(10).size());
     }
 
     // -------------------------------------------------------------- inspector
 
-    private static StoredJob snapshot(final InMemoryJob job) {
-        return new StoredJob(
-                job.id(),
-                StoredJob.State.valueOf(job.state().name()),
-                job.createdAt(),
-                job.scheduledAt(),
-                job.claimedUntil(),
-                job.claimedBy(),
-                job.attempts(),
-                job.lastError());
-    }
-
     private final class MapStorageInspector implements StorageInspector {
-
-        @Override
-        public @Nullable StoredJob find(final String id) {
-            final var job = jobs.get(id);
-            return job == null ? null : snapshot(job);
-        }
-
-        @Override
-        public List<StoredJob> findAll() {
-            return jobs.values().stream().map(InMemoryStorageProviderTest::snapshot).toList();
-        }
 
         @Override
         public void clear() {
@@ -100,7 +74,8 @@ final class InMemoryStorageProviderTest extends StorageProviderContractTest {
         }
 
         @Override
-        public void expireClaim(final String id, final Instant expiredAt) {
+        public void ageClaim(final String id, final Duration age) {
+            final var now = Instant.now();
             jobs.computeIfPresent(
                     id,
                     (key, job) ->
@@ -112,7 +87,7 @@ final class InMemoryStorageProviderTest extends StorageProviderContractTest {
                                     job.createdAt(),
                                     job.scheduledAt(),
                                     job.updatedAt(),
-                                    expiredAt,
+                                    now.plus(job.options().maxTimeout()).minus(age),
                                     job.claimedBy(),
                                     job.attempts(),
                                     job.lastError()));

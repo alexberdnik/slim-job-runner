@@ -19,9 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Date;
-import java.util.List;
 import java.util.Map;
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -32,7 +30,6 @@ import org.junit.jupiter.api.Test;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageInspector;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest;
-import uk.co.berdnik.slimjobrunner.store.tck.StoredJob;
 
 /**
  * Runs the storage contract against {@link MongoStorageProvider} and a real {@code mongod} started
@@ -51,7 +48,6 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     private static final String CREATED_AT = "created_at";
     private static final String SCHEDULED_AT = "scheduled_at";
     private static final String CLAIMED_AT = "claimed_at";
-    private static final String CLAIMED_BY = "claimed_by";
     private static final String ATTEMPTS = "attempts";
     private static final String LAST_ERROR = "last_error";
 
@@ -150,7 +146,7 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     void expiredClaimIsRequeuedByTheServerClock() {
         final var id = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(10);
-        inspector().expireClaim(id, Instant.now().minusSeconds(1));
+        inspector().ageClaim(id, MAX_TIMEOUT.multipliedBy(2));
         final var before = Instant.now();
 
         assertEquals(1, storage().requeueOrphanedJobs());
@@ -177,32 +173,13 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     private static final class MongoStorageInspector implements StorageInspector {
 
         @Override
-        public @Nullable StoredJob find(final String id) {
-            if (!ObjectId.isValid(id)) {
-                return null;
-            }
-            final var stored = jobs().find(Filters.eq(ID, new ObjectId(id))).first();
-            return stored == null ? null : snapshot(stored);
-        }
-
-        @Override
-        public List<StoredJob> findAll() {
-            return jobs().find().map(MongoStorageInspector::snapshot).into(new ArrayList<>());
-        }
-
-        @Override
         public void clear() {
             jobs().deleteMany(new Document());
         }
 
         @Override
-        public void expireClaim(final String id, final Instant expiredAt) {
-            final var stored = jobs().find(Filters.eq(ID, new ObjectId(id))).first();
-            if (stored == null) {
-                return;
-            }
-            // the provider derives the deadline as claimed_at + max_timeout_ms
-            setDate(id, CLAIMED_AT, expiredAt.minusMillis(stored.getLong(MAX_TIMEOUT_MS)));
+        public void ageClaim(final String id, final Duration age) {
+            setDate(id, CLAIMED_AT, Instant.now().minus(age));
         }
 
         @Override
@@ -214,28 +191,6 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
             jobs().updateOne(
                             Filters.eq(ID, new ObjectId(id)),
                             new Document("$set", new Document(field, Date.from(value))));
-        }
-
-        private static StoredJob snapshot(final Document stored) {
-            return new StoredJob(
-                    stored.getObjectId(ID).toHexString(),
-                    StoredJob.State.valueOf(stored.getString(STATE)),
-                    requireNonNull(stored.getDate(CREATED_AT)).toInstant(),
-                    instant(stored.getDate(SCHEDULED_AT)),
-                    claimDeadline(stored),
-                    stored.getString(CLAIMED_BY),
-                    stored.getInteger(ATTEMPTS),
-                    stored.getString(LAST_ERROR));
-        }
-
-        /** {@code claimed_at + max_timeout_ms}, the deadline the provider compares against. */
-        private static @Nullable Instant claimDeadline(final Document stored) {
-            final var claimedAt = instant(stored.getDate(CLAIMED_AT));
-            return claimedAt == null ? null : claimedAt.plusMillis(stored.getLong(MAX_TIMEOUT_MS));
-        }
-
-        private static @Nullable Instant instant(final @Nullable Date date) {
-            return date == null ? null : date.toInstant();
         }
     }
 }

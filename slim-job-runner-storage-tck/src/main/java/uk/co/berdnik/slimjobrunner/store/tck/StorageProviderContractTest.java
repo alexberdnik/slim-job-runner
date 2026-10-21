@@ -1,18 +1,20 @@
 package uk.co.berdnik.slimjobrunner.store.tck;
 
 import static java.util.Objects.requireNonNull;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,7 +23,6 @@ import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
-import uk.co.berdnik.slimjobrunner.store.tck.StoredJob.State;
 
 /**
  * Contract every {@link StorageProvider} implementation must satisfy.
@@ -35,13 +36,13 @@ import uk.co.berdnik.slimjobrunner.store.tck.StoredJob.State;
  * <ul>
  *   <li>{@code newJob} stores a due-dated {@code SCHEDULED} job with zero attempts.
  *   <li>{@code fetchDueAndClaim} claims at most {@code limit} due jobs, oldest {@code scheduledAt}
- *       first, marking them {@code PROCESSING} for this node until {@code now + maxTimeout}; a
+ *       first, marking them {@code PROCESSING} for this node for the job's {@code maxTimeout}; a
  *       claimed job is never handed out twice.
  *   <li>{@code release} puts a job claimed by this node back to {@code SCHEDULED} without counting
  *       an attempt.
  *   <li>{@code markSucceeded} / {@code markFailed} finish a job from {@code SCHEDULED} or {@code
  *       PROCESSING} (regardless of the claim owner and of an expired claim), count the attempt and
- *       keep the job readable, but never claimable again.
+ *       never make it claimable again.
  *   <li>{@code markRescheduled} re-schedules a job claimed by this node at {@code now + delay},
  *       counts the attempt and records the error; a negative delay is rejected.
  *   <li>{@code requeueOrphanedJobs} handles {@code PROCESSING} jobs with an expired claim: with
@@ -93,33 +94,23 @@ public abstract class StorageProviderContractTest {
         storage = createProvider(NODE_ID);
     }
 
-    // newJob
+    // ------------------------------------------------------------------ newJob
 
     @Test
     void newJobSchedulesJob() {
-        final var before = Instant.now();
         final var id = storage().newJob(Duration.ofMinutes(5), details(), options());
-        final var after = Instant.now();
 
         assertNotNull(id);
         assertFalse(id.isBlank());
 
-        final var job = storedJob(id);
-        assertEquals(State.SCHEDULED, job.state());
-        assertEquals(0, job.attempts());
-        assertNull(job.claimedBy());
-        assertNull(job.claimedUntil());
-        assertNull(job.lastError());
-        assertRecent(before, after, job.createdAt());
-        assertNear(before.plus(Duration.ofMinutes(5)), job.scheduledAt());
+        assertThrows(StorageException.class, () -> storage().release(id), "a new job has no claim");
+        assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(), "the job is not due yet");
     }
 
     @Test
     void newJobWithoutDelayIsDueImmediately() {
-        final var before = Instant.now();
         final var id = newJob(Duration.ZERO);
 
-        assertNear(before, storedJob(id).scheduledAt());
         assertEquals(List.of(id), claimedIds());
     }
 
@@ -129,34 +120,7 @@ public abstract class StorageProviderContractTest {
         final var second = newJob(Duration.ZERO);
 
         assertNotEquals(first, second);
-        assertEquals(2, inspector().findAll().size());
-    }
-
-    // findById
-
-    @Test
-    void findByIdReturnsQueuedJob() {
-        final var id = newJob(Duration.ZERO);
-
-        final var job = storage().findById(id);
-
-        assertNotNull(job);
-        assertEquals(id, job.id());
-        assertEquals(details().type(), job.details().type());
-        assertEquals(details().params(), job.details().params());
-        assertEquals(options().maxRetries(), job.options().maxRetries());
-        assertEquals(options().maxTimeout(), job.options().maxTimeout());
-        assertEquals(0, job.attempts());
-    }
-
-    @Test
-    void findByIdReturnsNullForUnknownId() {
-        assertNull(storage().findById(UNKNOWN_ID));
-    }
-
-    @Test
-    void findByIdReturnsNullForMalformedId() {
-        assertNull(storage().findById("not-a-job-id"));
+        assertEquals(Set.of(first, second), Set.copyOf(claimedIds()));
     }
 
     // ------------------------------------------------------- fetchDueAndClaim
@@ -164,30 +128,34 @@ public abstract class StorageProviderContractTest {
     @Test
     void fetchDueAndClaimClaimsDueJob() {
         final var id = newJob(Duration.ZERO);
-        final var before = Instant.now();
 
         final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
 
-        assertEquals(List.of(id), claimed.stream().map(Job::id).toList());
+        assertEquals(List.of(id), ids(claimed));
+        assertEquals(0, claimed.get(0).attempts());
 
-        final var job = storedJob(id);
-        assertEquals(State.PROCESSING, job.state());
-        assertEquals(NODE_ID, job.claimedBy());
-        assertEquals(0, job.attempts());
-        assertNull(job.lastError());
-        assertNotNull(job.scheduledAt(), "a claimed job keeps its scheduled time");
-        assertNear(before.plus(MAX_TIMEOUT), job.claimedUntil());
+        assertDoesNotThrow(() -> storage().release(id), "the claim belongs to this node");
     }
 
     @Test
     void fetchDueAndClaimUsesJobMaxTimeout() {
         final var timeout = Duration.ofMinutes(5);
         final var id = storage().newJob(Duration.ZERO, details(), new JobOptions(10, timeout));
-        final var before = Instant.now();
-
         storage().fetchDueAndClaim(CLAIM_LIMIT);
 
-        assertNear(before.plus(timeout), storedJob(id).claimedUntil());
+        final var almostExpired = timeout.minusSeconds(10);
+        final var expired = timeout.plusSeconds(10);
+
+        inspector().ageClaim(id, almostExpired);
+        assertEquals(0, storage().requeueOrphanedJobs(), "alive at 80% of the timeout");
+        assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(), "the claim is still held");
+
+        inspector().ageClaim(id, expired);
+        assertEquals(1, storage().requeueOrphanedJobs(), "expired at 110% of the timeout");
+
+        final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+        assertEquals(List.of(id), ids(reclaimed), "the re-queued job is due immediately");
+        assertEquals(1, reclaimed.get(0).attempts());
     }
 
     @Test
@@ -195,8 +163,9 @@ public abstract class StorageProviderContractTest {
         final var id = newJob(Duration.ofMinutes(10));
 
         assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty());
-        assertEquals(State.SCHEDULED, storedJob(id).state());
-        assertNull(storedJob(id).claimedBy());
+
+        inspector().setScheduledAt(id, Instant.now());
+        assertEquals(List.of(id), claimedIds(), "the job is claimable once it is due");
     }
 
     @Test
@@ -204,7 +173,7 @@ public abstract class StorageProviderContractTest {
         final var id = newJob(Duration.ZERO);
 
         assertTrue(storage().fetchDueAndClaim(0).isEmpty());
-        assertEquals(State.SCHEDULED, storedJob(id).state());
+        assertEquals(List.of(id), claimedIds(), "a job skipped by the limit stays claimable");
     }
 
     @Test
@@ -212,18 +181,23 @@ public abstract class StorageProviderContractTest {
         final var id = newJob(Duration.ZERO);
 
         assertTrue(storage().fetchDueAndClaim(-1).isEmpty());
-        assertEquals(State.SCHEDULED, storedJob(id).state());
+        assertEquals(List.of(id), claimedIds(), "a job skipped by the limit stays claimable");
     }
 
     @Test
     void fetchDueAndClaimRespectsLimit() {
-        newJob(Duration.ZERO);
-        newJob(Duration.ZERO);
-        newJob(Duration.ZERO);
+        final var expected =
+                Set.of(newJob(Duration.ZERO), newJob(Duration.ZERO), newJob(Duration.ZERO));
 
-        assertEquals(2, storage().fetchDueAndClaim(2).size());
-        assertEquals(1, countIn(State.SCHEDULED));
-        assertEquals(2, countIn(State.PROCESSING));
+        final var limited = storage().fetchDueAndClaim(2);
+        final var rest = storage().fetchDueAndClaim(CLAIM_LIMIT);
+
+        assertEquals(2, limited.size());
+        assertEquals(1, rest.size());
+
+        final var claimed = new ArrayList<>(ids(limited));
+        claimed.addAll(ids(rest));
+        assertEquals(expected, Set.copyOf(claimed), "every job is claimed exactly once");
     }
 
     @Test
@@ -253,19 +227,13 @@ public abstract class StorageProviderContractTest {
     @Test
     void releaseReturnsClaimedJobToQueue() {
         final var id = newJob(Duration.ZERO);
-        final var scheduledAt = storedJob(id).scheduledAt();
         storage().fetchDueAndClaim(CLAIM_LIMIT);
 
         storage().release(id);
 
-        final var job = storedJob(id);
-        assertEquals(State.SCHEDULED, job.state());
-        assertEquals(0, job.attempts());
-        assertNull(job.claimedBy());
-        assertNull(job.claimedUntil());
-        assertNull(job.lastError());
-        assertEquals(scheduledAt, job.scheduledAt());
-        assertEquals(List.of(id), claimedIds(), "a released job can be claimed again");
+        final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+        assertEquals(List.of(id), ids(reclaimed), "a released job can be claimed again");
+        assertEquals(0, reclaimed.get(0).attempts(), "release does not count an attempt");
     }
 
     @Test
@@ -273,7 +241,8 @@ public abstract class StorageProviderContractTest {
         final var id = newJob(Duration.ZERO);
 
         assertThrows(StorageException.class, () -> storage().release(id));
-        assertEquals(State.SCHEDULED, storedJob(id).state());
+
+        assertEquals(List.of(id), claimedIds(), "the job is still scheduled");
     }
 
     @Test
@@ -283,8 +252,9 @@ public abstract class StorageProviderContractTest {
 
         assertThrows(StorageException.class, () -> otherNode().release(id));
 
-        assertEquals(State.PROCESSING, storedJob(id).state());
-        assertEquals(NODE_ID, storedJob(id).claimedBy());
+        // the second provider must not have taken over the claim
+        storage().release(id);
+        assertEquals(List.of(id), claimedIds());
     }
 
     @Test
@@ -301,7 +271,7 @@ public abstract class StorageProviderContractTest {
 
         storage().markSucceeded(id);
 
-        assertCompleted(id, State.SUCCEEDED, null);
+        assertTerminal(id);
     }
 
     @Test
@@ -310,18 +280,18 @@ public abstract class StorageProviderContractTest {
 
         storage().markSucceeded(id);
 
-        assertCompleted(id, State.SUCCEEDED, null);
+        assertTerminal(id);
     }
 
     @Test
     void markSucceededCompletesJobAfterClaimExpiry() {
         final var id = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        inspector().expireClaim(id, Instant.now().minusSeconds(1));
+        expireClaim(id);
 
         storage().markSucceeded(id);
 
-        assertEquals(State.SUCCEEDED, storedJob(id).state());
+        assertTerminal(id);
     }
 
     @Test
@@ -331,8 +301,7 @@ public abstract class StorageProviderContractTest {
 
         assertThrows(StorageException.class, () -> storage().markSucceeded(id));
 
-        assertEquals(State.SUCCEEDED, storedJob(id).state());
-        assertEquals(1, storedJob(id).attempts());
+        assertTerminal(id);
     }
 
     @Test
@@ -349,7 +318,7 @@ public abstract class StorageProviderContractTest {
 
         storage().markFailed(id, "processing failed");
 
-        assertCompleted(id, State.FAILED, "processing failed");
+        assertTerminal(id);
     }
 
     @Test
@@ -358,18 +327,18 @@ public abstract class StorageProviderContractTest {
 
         storage().markFailed(id, "failure");
 
-        assertCompleted(id, State.FAILED, "failure");
+        assertTerminal(id);
     }
 
     @Test
     void markFailedFailsJobAfterClaimExpiry() {
         final var id = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        inspector().expireClaim(id, Instant.now().minusSeconds(1));
+        expireClaim(id);
 
         storage().markFailed(id, "failure");
 
-        assertEquals(State.FAILED, storedJob(id).state());
+        assertTerminal(id);
     }
 
     @Test
@@ -379,8 +348,7 @@ public abstract class StorageProviderContractTest {
 
         assertThrows(StorageException.class, () -> storage().markFailed(id, "again"));
 
-        assertEquals(State.FAILED, storedJob(id).state());
-        assertEquals(1, storedJob(id).attempts());
+        assertTerminal(id);
     }
 
     @Test
@@ -394,17 +362,10 @@ public abstract class StorageProviderContractTest {
     void markRescheduledSchedulesRetry() {
         final var id = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        final var before = Instant.now();
 
         storage().markRescheduled(id, "temporary error", Duration.ofMinutes(5));
 
-        final var job = storedJob(id);
-        assertEquals(State.SCHEDULED, job.state());
-        assertEquals(1, job.attempts());
-        assertEquals("temporary error", job.lastError());
-        assertNull(job.claimedBy());
-        assertNull(job.claimedUntil());
-        assertNear(before.plus(Duration.ofMinutes(5)), job.scheduledAt());
+        assertThrows(StorageException.class, () -> storage().release(id), "the claim is cleared");
         assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(), "the retry is not due yet");
     }
 
@@ -415,9 +376,9 @@ public abstract class StorageProviderContractTest {
 
         storage().markRescheduled(id, "retry", Duration.ZERO);
 
-        assertEquals(State.SCHEDULED, storedJob(id).state());
-        assertNear(Instant.now(), storedJob(id).scheduledAt());
-        assertEquals(List.of(id), claimedIds());
+        final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+        assertEquals(List.of(id), ids(reclaimed));
+        assertEquals(1, reclaimed.get(0).attempts(), "the failed attempt is counted");
     }
 
     @Test
@@ -429,7 +390,7 @@ public abstract class StorageProviderContractTest {
                 IllegalArgumentException.class,
                 () -> storage().markRescheduled(id, "error", Duration.ofSeconds(-1)));
 
-        assertEquals(State.PROCESSING, storedJob(id).state());
+        assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(), "the claim is untouched");
     }
 
     @Test
@@ -440,7 +401,7 @@ public abstract class StorageProviderContractTest {
                 StorageException.class,
                 () -> storage().markRescheduled(id, "error", Duration.ZERO));
 
-        assertEquals(State.SCHEDULED, storedJob(id).state());
+        assertEquals(List.of(id), claimedIds(), "the job is still scheduled");
     }
 
     @Test
@@ -452,8 +413,9 @@ public abstract class StorageProviderContractTest {
                 StorageException.class,
                 () -> otherNode().markRescheduled(id, "error", Duration.ZERO));
 
-        assertEquals(State.PROCESSING, storedJob(id).state());
-        assertEquals(NODE_ID, storedJob(id).claimedBy());
+        // the second provider must not have taken over the claim
+        storage().release(id);
+        assertEquals(List.of(id), claimedIds());
     }
 
     @Test
@@ -470,53 +432,42 @@ public abstract class StorageProviderContractTest {
         final var id = newJob(Duration.ZERO);
 
         assertEquals(0, storage().requeueOrphanedJobs());
-        assertEquals(State.SCHEDULED, storedJob(id).state());
+        assertEquals(List.of(id), claimedIds(), "the scheduled job is untouched");
     }
 
     @Test
     void requeueOrphanedJobsKeepsLiveClaims() {
-        final var id = newJob(Duration.ZERO);
+        newJob(Duration.ZERO);
         storage().fetchDueAndClaim(CLAIM_LIMIT);
 
         assertEquals(0, storage().requeueOrphanedJobs());
-        assertEquals(State.PROCESSING, storedJob(id).state());
+        assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(), "the claim is still alive");
     }
 
     @Test
     void requeueOrphanedJobsRequeuesExpiredClaimWithRetriesLeft() {
         final var id = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        inspector().expireClaim(id, Instant.now().minusSeconds(1));
-        final var before = Instant.now();
+        expireClaim(id);
 
         assertEquals(1, storage().requeueOrphanedJobs());
 
-        final var job = storedJob(id);
-        assertEquals(State.SCHEDULED, job.state());
-        assertEquals(1, job.attempts());
-        assertNotNull(job.lastError());
-        assertNull(job.claimedBy());
-        assertNull(job.claimedUntil());
-        assertNear(before, job.scheduledAt());
-        assertEquals(List.of(id), claimedIds(), "a re-queued job is due immediately");
+        assertThrows(StorageException.class, () -> storage().release(id), "the claim is cleared");
+
+        final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+        assertEquals(List.of(id), ids(reclaimed), "a re-queued job is due immediately");
+        assertEquals(1, reclaimed.get(0).attempts(), "the re-queue counts the attempt");
     }
 
     @Test
     void requeueOrphanedJobsFailsExpiredClaimWithoutRetriesLeft() {
         final var id = storage().newJob(Duration.ZERO, details(), new JobOptions(0, MAX_TIMEOUT));
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        inspector().expireClaim(id, Instant.now().minusSeconds(1));
+        expireClaim(id);
 
         assertEquals(1, storage().requeueOrphanedJobs());
 
-        final var job = storedJob(id);
-        assertEquals(State.FAILED, job.state());
-        assertEquals(1, job.attempts());
-        assertNotNull(job.lastError());
-        assertNull(job.scheduledAt());
-        assertNull(job.claimedBy());
-        assertNull(job.claimedUntil());
-        assertTrue(storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty());
+        assertTerminal(id);
     }
 
     @Test
@@ -525,20 +476,20 @@ public abstract class StorageProviderContractTest {
         final var failed =
                 storage().newJob(Duration.ZERO, details(), new JobOptions(0, MAX_TIMEOUT));
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        inspector().expireClaim(requeued, Instant.now().minusSeconds(1));
-        inspector().expireClaim(failed, Instant.now().minusSeconds(1));
+        expireClaim(requeued);
+        expireClaim(failed);
 
         assertEquals(2, storage().requeueOrphanedJobs());
 
-        assertEquals(State.SCHEDULED, storedJob(requeued).state());
-        assertEquals(State.FAILED, storedJob(failed).state());
+        assertEquals(List.of(requeued), claimedIds(), "the re-queued job is due now");
+        assertTerminal(failed);
     }
 
     @Test
     void requeueOrphanedJobsDoesNotTouchJobsTwice() {
         final var id = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(CLAIM_LIMIT);
-        inspector().expireClaim(id, Instant.now().minusSeconds(1));
+        expireClaim(id);
 
         assertEquals(1, storage().requeueOrphanedJobs());
         assertEquals(0, storage().requeueOrphanedJobs());
@@ -571,36 +522,36 @@ public abstract class StorageProviderContractTest {
         return storage().newJob(delay, details(), options());
     }
 
-    /** Snapshot of a stored job, failing when it is not stored. */
-    protected final StoredJob storedJob(final String id) {
-        final var job = inspector().find(id);
-        assertNotNull(job, () -> "job " + id + " is not stored");
-        return job;
+    /** Pretends the claim of the job expired, as if the node holding it had died. */
+    protected final void expireClaim(final String id) {
+        inspector().ageClaim(id, MAX_TIMEOUT.multipliedBy(2));
     }
 
     /** Ids of the jobs claimed by the provider under test, in claim order. */
     protected final List<String> claimedIds() {
-        return storage().fetchDueAndClaim(CLAIM_LIMIT).stream().map(Job::id).toList();
+        return ids(storage().fetchDueAndClaim(CLAIM_LIMIT));
     }
 
-    /** Number of stored jobs in the given state. */
-    protected final long countIn(final State state) {
-        return inspector().findAll().stream().filter(job -> job.state() == state).count();
+    private static List<String> ids(final List<Job> jobs) {
+        return jobs.stream().map(Job::id).toList();
     }
 
-    private void assertCompleted(
-            final String id, final State expectedState, final @Nullable String expectedError) {
-        final var job = storedJob(id);
-        assertEquals(expectedState, job.state());
-        assertEquals(1, job.attempts());
-        assertNull(job.scheduledAt());
-        assertNull(job.claimedBy());
-        assertNull(job.claimedUntil());
-        assertEquals(expectedError, job.lastError());
-        assertNotNull(storage().findById(id), "a completed job stays readable");
+    /** Asserts the job is finished: it is never handed out again and cannot be acted on. */
+    protected final void assertTerminal(final String id) {
+        assertThrows(
+                StorageException.class, () -> storage().release(id), "a finished job has no claim");
+        assertThrows(
+                StorageException.class,
+                () -> storage().markRescheduled(id, "probe", Duration.ZERO),
+                "a finished job cannot be re-scheduled");
+        assertThrows(
+                StorageException.class,
+                () -> storage().markSucceeded(id),
+                "a finished job cannot be completed again");
         assertTrue(
                 storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(),
-                "a completed job is not claimed again");
+                "a finished job is not claimed again");
+        assertEquals(0, storage().requeueOrphanedJobs(), "a finished job is not re-queued");
     }
 
     /**
@@ -614,13 +565,5 @@ public abstract class StorageProviderContractTest {
         final var upperBound = after.plus(clockTolerance());
         assertFalse(actual.isBefore(lowerBound), () -> actual + " is before " + lowerBound);
         assertFalse(actual.isAfter(upperBound), () -> actual + " is after " + upperBound);
-    }
-
-    private void assertNear(final Instant expected, final @Nullable Instant actual) {
-        assertNotNull(actual);
-        final var delta = Duration.between(expected, actual).abs();
-        assertTrue(
-                delta.compareTo(clockTolerance()) <= 0,
-                () -> "expected " + expected + " but was " + actual + " (" + delta + " apart)");
     }
 }

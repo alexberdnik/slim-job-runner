@@ -235,7 +235,6 @@ final class JobSchedulerTest {
     }
 
     private boolean isCompleted(final String id) {
-        final var job = jobs.get(id);
-        return job != null && job.state().isTerminal();
+        return !jobs.containsKey(id);
     }
 }
