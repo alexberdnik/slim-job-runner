@@ -106,7 +106,7 @@ public final class CoreJobScheduler implements JobScheduler {
 
         @Override
         public void stop(final long timeoutMs) {
-            if (!closed.compareAndSet(false, true)) {
+            if (closed.compareAndSet(false, true)) {
                 thread.interrupt();
                 try {
                     thread.join(timeoutMs);

@@ -5,18 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoCollection;
-import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
-import de.flapdoodle.commons.reverse.TransitionWalker.ReachedState;
-import de.flapdoodle.embed.mongo.distribution.Version;
-import de.flapdoodle.embed.mongo.transitions.Mongod;
-import de.flapdoodle.embed.mongo.transitions.RunningMongodProcess;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
@@ -51,29 +41,19 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     private static final String ATTEMPTS = "attempts";
     private static final String LAST_ERROR = "last_error";
 
-    private static @Nullable ReachedState<RunningMongodProcess> mongod;
-    private static @Nullable MongoClient client;
-    private static @Nullable MongoCollection<Document> jobs;
+    private static @Nullable EmbeddedMongod mongo;
 
     private final StorageInspector inspector = new MongoStorageInspector();
 
     @BeforeAll
     static void startMongod() {
-        pinArchLinuxPlatform();
-        mongod = Mongod.instance().start(Version.Main.V8_3);
-        client = MongoClients.create("mongodb://" + mongod.current().getServerAddress());
-        final MongoDatabase database = client.getDatabase("slim-job-runner-test");
-        database.drop();
-        jobs = database.getCollection("jobs");
+        mongo = EmbeddedMongod.start("slim-job-runner-test");
     }
 
     @AfterAll
     static void stopMongod() {
-        if (client != null) {
-            client.close();
-        }
-        if (mongod != null) {
-            mongod.close();
+        if (mongo != null) {
+            mongo.close();
         }
     }
 
@@ -85,27 +65,6 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     @Override
     protected StorageInspector inspector() {
         return inspector;
-    }
-
-    // ------------------------------------------------------- mongod specifics
-
-    /**
-     * flapdoodle resolves a rolling distribution to an Ubuntu 20.04 build that needs {@code
-     * libcrypto.so.1.1}; pinning the platform makes it resolve a build that runs on Arch Linux.
-     */
-    private static void pinArchLinuxPlatform() {
-        if (System.getProperty("de.flapdoodle.os.override") != null || !isArchLinux()) {
-            return;
-        }
-        System.setProperty("de.flapdoodle.os.override", "Linux|X86_64|Arch|ROLLING");
-    }
-
-    private static boolean isArchLinux() {
-        try {
-            return Files.readString(Path.of("/etc/os-release")).contains("ID=arch");
-        } catch (final IOException e) {
-            return false;
-        }
     }
 
     // ------------------------------------------------- mongo specific tests
@@ -161,7 +120,7 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     // --------------------------------------------------------------- helpers
 
     private static MongoCollection<Document> jobs() {
-        return requireNonNull(jobs);
+        return requireNonNull(mongo).jobs();
     }
 
     private static Document rawJob(final String id) {
