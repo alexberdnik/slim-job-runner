@@ -107,7 +107,7 @@ final class Queries {
                             atNow(F_SCHEDULED_AT),
                             inc(F_VERSION),
                             inc(F_ATTEMPTS),
-                            field(F_LAST_ERROR, ERROR_REQUEUED)),
+                            field(F_LAST_ERROR, literal(ERROR_REQUEUED))),
                     unset(CLAIM_FIELDS));
 
     static final List<Bson> FAIL_ORPHANED_PIPELINE = failedPipeline(ERROR_RETRIES_EXHAUSTED);
@@ -133,13 +133,16 @@ final class Queries {
     /**
      * Document of a new job. It carries no {@code _id}: upserts seed that from the filter, and
      * {@code $set} must not touch the immutable field.
+     *
+     * <p>{@code params} is wrapped in {@link #literal(Object)}: it is opaque data, not a path or an
+     * expression, so its keys and values must be stored verbatim.
      */
     static Document newJobDocument(
             final Duration delay, final JobDetails details, final JobOptions options) {
         return new Document(F_VERSION, 1)
                 .append(F_STATE, State.SCHEDULED.name())
-                .append(F_TYPE, details.type())
-                .append(F_PARAMS, details.params())
+                .append(F_TYPE, literal(details.type()))
+                .append(F_PARAMS, literal(details.params()))
                 .append(F_MAX_RETRIES, options.maxRetries())
                 .append(F_MAX_TIMEOUT_MS, options.maxTimeout().toMillis())
                 .append(F_CREATED_AT, NOW_REF)
@@ -161,7 +164,7 @@ final class Queries {
                         atNow(F_UPDATED_AT),
                         inc(F_VERSION),
                         inc(F_ATTEMPTS),
-                        field(F_LAST_ERROR, error)),
+                        field(F_LAST_ERROR, literal(error))),
                 unset(List.of(F_SCHEDULED_AT, F_CLAIMED_AT, F_CLAIMED_BY)));
     }
 
@@ -174,7 +177,7 @@ final class Queries {
                         field(F_SCHEDULED_AT, op("$add", NOW_REF, retryDelayMillis)),
                         inc(F_VERSION),
                         inc(F_ATTEMPTS),
-                        field(F_LAST_ERROR, error)),
+                        field(F_LAST_ERROR, literal(error))),
                 unset(CLAIM_FIELDS));
     }
 
@@ -202,6 +205,14 @@ final class Queries {
     /** Aggregation operator document, e.g. {@code op("$add", "$$NOW", 60_000)}. */
     private static Document op(final String operator, final Object... operands) {
         return new Document(operator, List.of(operands));
+    }
+
+    /**
+     * {@code $literal}: stops the aggregation stage from interpreting the value. Without it, map
+     * keys containing dots are read as field paths and values like {@code "$$NOW"} as expressions.
+     */
+    private static Document literal(final Object value) {
+        return new Document("$literal", value);
     }
 
     /** {@code $expr}: a condition evaluated by the server, e.g. {@code expr("$lt", f, "$$NOW")}. */

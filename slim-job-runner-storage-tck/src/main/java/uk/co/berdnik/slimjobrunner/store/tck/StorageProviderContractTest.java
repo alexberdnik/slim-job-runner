@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +37,9 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *
  * <ul>
  *   <li>{@code newJob} stores a due-dated {@code SCHEDULED} job with zero attempts.
+ *   <li>{@code newJob} round-trips {@code params} for the JSON-compatible values {@code null},
+ *       {@code String}, {@code Boolean}, {@code Integer}, {@code Long}, {@code Double}, {@code
+ *       Map<String, ...>} and {@code List<...>}, nested arbitrarily.
  *   <li>{@code fetchDueAndClaim} claims at most {@code limit} due jobs, oldest {@code scheduledAt}
  *       first, marking them {@code PROCESSING} for this node for the job's {@code maxTimeout}; a
  *       claimed job is never handed out twice.
@@ -121,6 +126,86 @@ public abstract class StorageProviderContractTest {
 
         assertNotEquals(first, second);
         assertEquals(Set.of(first, second), Set.copyOf(claimedIds()));
+    }
+
+    @Test
+    void newJobRoundTripsTypeVerbatim() {
+        final var id =
+                storage().newJob(Duration.ZERO, new JobDetails("$$NOW", Map.of()), options());
+        final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+
+        assertEquals(List.of(id), ids(claimed));
+        assertEquals("$$NOW", claimed.get(0).details().type());
+    }
+
+    // ------------------------------------------------------------------ params
+
+    @Test
+    void paramsRoundTripScalarValues() {
+        final var params = new LinkedHashMap<String, Object>();
+        params.put("null", null);
+        params.put("string", "value");
+        params.put("empty-string", "");
+        params.put("boolean-true", true);
+        params.put("boolean-false", false);
+
+        assertEquals(params, roundTripParams(params));
+    }
+
+    @Test
+    void paramsRoundTripNumbersWithoutChangingType() {
+        final var params = new LinkedHashMap<String, Object>();
+        params.put("int", 42);
+        params.put("int-min", Integer.MIN_VALUE);
+        params.put("int-max", Integer.MAX_VALUE);
+        params.put("long", 42L);
+        params.put("long-min", Long.MIN_VALUE);
+        params.put("long-max", Long.MAX_VALUE);
+        params.put("double", 4.2);
+        params.put("double-max", Double.MAX_VALUE);
+        params.put("double-min", Double.MIN_VALUE);
+        params.put("negative-zero", -0.0);
+
+        assertEquals(params, roundTripParams(params));
+    }
+
+    @Test
+    void paramsRoundTripNestedContainers() {
+        final var address = new LinkedHashMap<String, Object>();
+        address.put("city", "London");
+        address.put("zip", null);
+
+        final var item = new LinkedHashMap<String, Object>();
+        item.put("sku", "A-1");
+        item.put("tags", List.of("new", 1, true));
+
+        final var params = new LinkedHashMap<String, Object>();
+        params.put("address", address);
+        params.put("items", List.of(item, Map.of("sku", "B-2")));
+        params.put("matrix", List.of(List.of(1, 2), List.of(3)));
+        params.put(
+                "deep",
+                Map.of(
+                        "level-1",
+                        Map.of("level-2", Map.of("level-3", List.of(Map.of("level-5", 5))))));
+        params.put("empty-map", Map.of());
+        params.put("empty-list", List.of());
+        params.put("nulls", Arrays.asList(null, null));
+
+        assertEquals(params, roundTripParams(params));
+    }
+
+    @Test
+    void paramsRoundTripStringValuesAndKeys() {
+        final var params = new LinkedHashMap<String, Object>();
+        params.put("unicode", "привет 🚀 日本語");
+        params.put("escaped", "quotes \" ' backslash \\ newline \n tab \t");
+        params.put("ключ с пробелом", "unicode key");
+        params.put("dotted.key", "dots in a key");
+        params.put("$dollar", "dollar in a key");
+        params.put("operator-like", List.of("$literal", "$$NOW", "$sum", "$where"));
+
+        assertEquals(params, roundTripParams(params));
     }
 
     // ------------------------------------------------------- fetchDueAndClaim
@@ -520,6 +605,15 @@ public abstract class StorageProviderContractTest {
     /** Creates a job due after the given delay, stored by the provider under test. */
     protected final String newJob(final Duration delay) {
         return storage().newJob(delay, details(), options());
+    }
+
+    /** Stores {@code params} and returns them as read back from the claimed job. */
+    protected final Map<String, Object> roundTripParams(final Map<String, Object> params) {
+        final var id =
+                storage().newJob(Duration.ZERO, new JobDetails("params-job", params), options());
+        final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+        assertEquals(List.of(id), ids(claimed), "the job with the params is claimable");
+        return claimed.get(0).details().params();
     }
 
     /** Pretends the claim of the job expired, as if the node holding it had died. */

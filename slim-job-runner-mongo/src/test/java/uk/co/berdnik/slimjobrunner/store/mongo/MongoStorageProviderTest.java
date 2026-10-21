@@ -3,13 +3,18 @@ package uk.co.berdnik.slimjobrunner.store.mongo;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Filters;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -17,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageInspector;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest;
@@ -85,6 +91,45 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
         assertEquals(Map.of("key", "value"), stored.get(PARAMS));
         assertEquals(MAX_TIMEOUT.toMillis(), stored.getLong(MAX_TIMEOUT_MS));
         assertEquals(0, stored.getInteger(ATTEMPTS));
+    }
+
+    @Test
+    void paramsArePersistedAsBsonValues() {
+        final var params = new LinkedHashMap<String, Object>();
+        params.put("string", "value");
+        params.put("int", 42);
+        params.put("long", 42L);
+        params.put("double", 4.2);
+        params.put("boolean", true);
+        params.put("null", null);
+        params.put("document", Map.of("key", "value"));
+        params.put("array", List.of(1, 2));
+
+        final var id =
+                storage().newJob(Duration.ZERO, new JobDetails("params-job", params), options());
+        final var stored = requireNonNull(rawJob(id).get(PARAMS, Document.class));
+
+        assertInstanceOf(Integer.class, stored.get("int"));
+        assertInstanceOf(Long.class, stored.get("long"));
+        assertInstanceOf(Double.class, stored.get("double"));
+        assertInstanceOf(Boolean.class, stored.get("boolean"));
+        assertInstanceOf(Document.class, stored.get("document"));
+        assertInstanceOf(List.class, stored.get("array"));
+        assertTrue(stored.containsKey("null"));
+        assertNull(stored.get("null"));
+    }
+
+    @Test
+    void errorsArePersistedVerbatim() {
+        final var failed = newJob(Duration.ZERO);
+        final var rescheduled = newJob(Duration.ZERO);
+        storage().fetchDueAndClaim(10);
+
+        storage().markFailed(failed, "$$NOW");
+        storage().markRescheduled(rescheduled, "$sum", Duration.ZERO);
+
+        assertEquals("$$NOW", rawJob(failed).getString(LAST_ERROR));
+        assertEquals("$sum", rawJob(rescheduled).getString(LAST_ERROR));
     }
 
     @Test
