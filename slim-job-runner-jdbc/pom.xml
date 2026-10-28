@@ -35,6 +35,13 @@
       <artifactId>sqlite-jdbc</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <dependency>
+      <groupId>io.zonky.test</groupId>
+      <artifactId>embedded-postgres</artifactId>
+      <scope>test</scope>
+    </dependency>
+
     <dependency>
       <groupId>uk.co.berdnik</groupId>
       <artifactId>slim-job-runner-storage-tck</artifactId>

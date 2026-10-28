@@ -25,13 +25,11 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.UpdateOptions;
-import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
@@ -133,26 +131,15 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  * won. The alternative, a {@code findOneAndUpdate} per job, costs one roundtrip per claimed job.
  */
 public final class MongoStorageProvider implements StorageProvider {
-    private static final System.Logger LOGGER =
-            System.getLogger(MongoStorageProvider.class.getName());
     private final MongoCollection<Document> jobs;
     private final String nodeId;
 
     private final Bson claimedByMeProcessingFilter;
     private final List<Bson> claimPipeline;
-    private final Consumer<Document> onUpdate;
 
     public MongoStorageProvider(final String nodeId, final MongoCollection<Document> jobs) {
-        this(nodeId, jobs, it -> {});
-    }
-
-    public MongoStorageProvider(
-            final String nodeId,
-            final MongoCollection<Document> jobs,
-            final Consumer<Document> onUpdate) {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.jobs = requireNonNull(jobs, "jobs");
-        this.onUpdate = requireNonNull(onUpdate, "onUpdate");
         this.claimedByMeProcessingFilter = Queries.claimedByMeProcessingFilter(nodeId);
         this.claimPipeline = Queries.claimPipeline(nodeId);
         jobs.createIndex(IDX_SCHEDULED_AT);
@@ -164,7 +151,6 @@ public final class MongoStorageProvider implements StorageProvider {
         final var id = new ObjectId().toHexString();
         final var fields = Queries.newJobDocument(delay, details, options);
         jobs.updateOne(byId(id), writeDocumentPipeline(fields), new UpdateOptions().upsert(true));
-        jobUpdated(new Document(fields).append(F_ID, id));
         return id;
     }
 
@@ -197,7 +183,7 @@ public final class MongoStorageProvider implements StorageProvider {
                         new FindOneAndUpdateOptions()
                                 .sort(SCHEDULED_AT_SORT)
                                 .returnDocument(ReturnDocument.AFTER));
-        jobUpdated(requireJob(job, "job is already released or not found: " + id));
+        requireJob(job, "job is already released or not found: " + id);
     }
 
     @Override
@@ -207,7 +193,7 @@ public final class MongoStorageProvider implements StorageProvider {
                         byId(id, COMPLETABLE_FILTER),
                         SUCCEEDED_PIPELINE,
                         new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        jobUpdated(requireJob(job, "job is already completed or not found: " + id));
+        requireJob(job, "job is already completed or not found: " + id);
     }
 
     @Override
@@ -217,7 +203,7 @@ public final class MongoStorageProvider implements StorageProvider {
                         byId(id, COMPLETABLE_FILTER),
                         Queries.failedPipeline(error),
                         new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        jobUpdated(requireJob(job, "job is already completed or not found: " + id));
+        requireJob(job, "job is already completed or not found: " + id);
     }
 
     @Override
@@ -230,7 +216,7 @@ public final class MongoStorageProvider implements StorageProvider {
                         byId(id, claimedByMeProcessingFilter),
                         Queries.reschedulePipeline(error, retryDelay.toMillis()),
                         new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        jobUpdated(requireJob(job, "job is already rescheduled or not found: " + id));
+        requireJob(job, "job is already rescheduled or not found: " + id);
     }
 
     @Override
@@ -284,7 +270,6 @@ public final class MongoStorageProvider implements StorageProvider {
                 final var doc = cursor.next();
                 final var expectedVersion = candidates.get(doc.getObjectId(F_ID));
                 if (expectedVersion != null && expectedVersion.equals(doc.getInteger(F_VERSION))) {
-                    jobUpdated(doc);
                     claimed.add(toJob(doc));
                 }
             }
@@ -292,19 +277,9 @@ public final class MongoStorageProvider implements StorageProvider {
         return claimed;
     }
 
-    private void jobUpdated(final Document job) {
-        LOGGER.log(Level.DEBUG, "jobUpdated: {0}", job.get(F_ID));
-        try {
-            onUpdate.accept(job);
-        } catch (final RuntimeException e) {
-            LOGGER.log(Level.WARNING, "jobUpdated", e);
-        }
-    }
-
-    private static Document requireJob(final @Nullable Document job, final String message) {
+    private static void requireJob(final @Nullable Document job, final String message) {
         if (job == null) {
             throw new StorageException(message);
         }
-        return job;
     }
 }

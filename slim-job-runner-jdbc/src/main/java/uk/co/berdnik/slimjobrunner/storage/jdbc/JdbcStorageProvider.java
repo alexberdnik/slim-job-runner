@@ -31,10 +31,14 @@ public final class JdbcStorageProvider implements StorageProvider {
 
     public JdbcStorageProvider(
             final String nodeId, final String table, final DataSource dataSource) {
+        this(nodeId, dataSource, new SqliteDialect(table));
+    }
+
+    public JdbcStorageProvider(
+            final String nodeId, final DataSource dataSource, final Dialect dialect) {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.dataSource = requireNonNull(dataSource, "dataSource");
-        requireNonNull(table, "table");
-        this.dialect = new SqliteDialect(table);
+        this.dialect = requireNonNull(dialect, "dialect");
         createSchema();
     }
 
