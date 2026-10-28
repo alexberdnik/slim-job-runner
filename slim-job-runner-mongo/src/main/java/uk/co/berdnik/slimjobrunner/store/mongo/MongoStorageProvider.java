@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
@@ -38,6 +39,7 @@ import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
+import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 /**
@@ -126,10 +128,9 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  * <p>The claim expires at {@code claimed_at + max_timeout_ms}, evaluated against the server clock
  * whenever orphaned jobs are searched for; the deadline itself is not persisted.
  *
- * <p>Claiming a batch costs three roundtrips, whatever the batch size: one {@code find} of the
- * oldest due candidates, one {@code updateMany} that claims them, and one {@code find} that reads
- * back the documents this call won. The alternative, a {@code findOneAndUpdate} per job, costs one
- * roundtrip per claimed job.
+ * <p>Claiming a batch costs three roundtrips: one {@code find} of the oldest due candidates, one
+ * {@code updateMany} that claims them, and one {@code find} that reads back the documents this call
+ * won. The alternative, a {@code findOneAndUpdate} per job, costs one roundtrip per claimed job.
  */
 public final class MongoStorageProvider implements StorageProvider {
     private static final System.Logger LOGGER =
@@ -139,10 +140,19 @@ public final class MongoStorageProvider implements StorageProvider {
 
     private final Bson claimedByMeProcessingFilter;
     private final List<Bson> claimPipeline;
+    private final Consumer<Document> onUpdate;
 
     public MongoStorageProvider(final String nodeId, final MongoCollection<Document> jobs) {
+        this(nodeId, jobs, it -> {});
+    }
+
+    public MongoStorageProvider(
+            final String nodeId,
+            final MongoCollection<Document> jobs,
+            final Consumer<Document> onUpdate) {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.jobs = requireNonNull(jobs, "jobs");
+        this.onUpdate = requireNonNull(onUpdate, "onUpdate");
         this.claimedByMeProcessingFilter = Queries.claimedByMeProcessingFilter(nodeId);
         this.claimPipeline = Queries.claimPipeline(nodeId);
         jobs.createIndex(IDX_SCHEDULED_AT);
@@ -284,12 +294,16 @@ public final class MongoStorageProvider implements StorageProvider {
 
     private void jobUpdated(final Document job) {
         LOGGER.log(Level.DEBUG, "jobUpdated: {0}", job.get(F_ID));
-        // todo audit; will be implemented later in separate PR
+        try {
+            onUpdate.accept(job);
+        } catch (final RuntimeException e) {
+            LOGGER.log(Level.WARNING, "jobUpdated", e);
+        }
     }
 
     private static Document requireJob(final @Nullable Document job, final String message) {
         if (job == null) {
-            throw new InvalidJobStateException(message);
+            throw new StorageException(message);
         }
         return job;
     }

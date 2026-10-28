@@ -3,7 +3,6 @@ package uk.co.berdnik.slimjobrunner.core.internal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
-import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -21,8 +20,8 @@ final class CoreJobSchedulerTest {
 
     private final StorageProvider storage = mock();
     private final Signal jobAdded = mock();
-    private final CoreJobScheduler.Worker dispatchWorker = mock();
-    private final CoreJobScheduler.Worker cleanupWorker = mock();
+    private final Thread dispatchWorker = mock();
+    private final Thread cleanupWorker = mock();
 
     private final JobOptions defaultOptions = createDefaultJobOptions();
     private final CoreJobScheduler scheduler =
@@ -83,8 +82,8 @@ final class CoreJobSchedulerTest {
     void closeClosesBothWorkers() {
         scheduler.close();
 
-        verify(dispatchWorker).stop(anyLong());
-        verify(cleanupWorker).stop(anyLong());
+        verify(dispatchWorker).interrupt();
+        verify(cleanupWorker).interrupt();
     }
 
     private JobOptions createDefaultJobOptions() {

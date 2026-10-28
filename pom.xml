@@ -16,6 +16,7 @@
     <module>slim-job-runner-storage-tck</module>
     <module>slim-job-runner-inmemory</module>
     <module>slim-job-runner-mongo</module>
+    <module>slim-job-runner-jdbc</module>
   </modules>
 
   <properties>
@@ -101,6 +102,12 @@
         <groupId>de.flapdoodle.commons</groupId>
         <artifactId>de.flapdoodle.commons.reverse</artifactId>
         <version>1.4.1</version>
+      </dependency>
+
+      <dependency>
+        <groupId>org.xerial</groupId>
+        <artifactId>sqlite-jdbc</artifactId>
+        <version>3.53.4.0</version>
       </dependency>
 
     </dependencies>

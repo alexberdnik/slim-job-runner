@@ -47,16 +47,10 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 @SuppressWarnings("resource")
 public abstract class JobSchedulerContractTest {
 
-    /** Node id of the scheduler under test. */
     protected static final String NODE_ID = "test-node";
 
-    /** Maximum time a test waits for the scheduler to make progress. */
     protected static final Duration AWAIT_TIMEOUT = Duration.ofSeconds(10);
 
-    /**
-     * Slack for comparing the delay of a job with the time it actually ran: stored timestamps are
-     * truncated to milliseconds and the scheduler compares them with its own clock.
-     */
     private static final Duration DELAY_TOLERANCE = Duration.ofMillis(50);
 
     private static final JobOptions DEFAULT_JOB_OPTIONS = new JobOptions(3, Duration.ofSeconds(10));
@@ -72,12 +66,9 @@ public abstract class JobSchedulerContractTest {
     private @Nullable StorageProvider storage;
     private @Nullable JobScheduler scheduler;
 
-    /**
-     * Creates the storage provider under test.
-     *
-     * @param nodeId node id the scheduler claims jobs for.
-     * @return a provider backed by the storage {@link #clearStorage()} empties.
-     */
+    public JobSchedulerContractTest() {}
+
+    /** Creates the storage provider under test. */
     protected abstract StorageProvider createProvider(String nodeId);
 
     /** Removes all stored jobs; called before every test. */

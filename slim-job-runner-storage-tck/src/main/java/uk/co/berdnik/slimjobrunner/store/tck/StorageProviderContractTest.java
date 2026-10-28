@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,7 +40,8 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *   <li>{@code newJob} stores a due-dated {@code SCHEDULED} job with zero attempts.
  *   <li>{@code newJob} round-trips {@code params} for the JSON-compatible values {@code null},
  *       {@code String}, {@code Boolean}, {@code Integer}, {@code Long}, {@code Double}, {@code
- *       Map<String, ...>} and {@code List<...>}, nested arbitrarily.
+ *       Map<String, ...>} and {@code List<...>}, nested arbitrarily. Numbers keep their value, not
+ *       their boxed type: a whole number may come back as {@code Integer} or {@code Long}.
  *   <li>{@code fetchDueAndClaim} claims at most {@code limit} due jobs, oldest {@code scheduledAt}
  *       first, marking them {@code PROCESSING} for this node for the job's {@code maxTimeout}; a
  *       claimed job is never handed out twice.
@@ -74,6 +76,8 @@ public abstract class StorageProviderContractTest {
     private static final int CLAIM_LIMIT = 10;
 
     private @Nullable StorageProvider storage;
+
+    public StorageProviderContractTest() {}
 
     /**
      * Creates the storage provider under test.
@@ -135,7 +139,7 @@ public abstract class StorageProviderContractTest {
         final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
 
         assertEquals(List.of(id), ids(claimed));
-        assertEquals("$$NOW", claimed.get(0).details().type());
+        assertEquals("$$NOW", claimed.getFirst().details().type());
     }
 
     // ------------------------------------------------------------------ params
@@ -153,7 +157,7 @@ public abstract class StorageProviderContractTest {
     }
 
     @Test
-    void paramsRoundTripNumbersWithoutChangingType() {
+    void paramsRoundTripNumberValues() {
         final var params = new LinkedHashMap<String, Object>();
         params.put("int", 42);
         params.put("int-min", Integer.MIN_VALUE);
@@ -166,7 +170,7 @@ public abstract class StorageProviderContractTest {
         params.put("double-min", Double.MIN_VALUE);
         params.put("negative-zero", -0.0);
 
-        assertEquals(params, roundTripParams(params));
+        assertSameValue(params, roundTripParams(params));
     }
 
     @Test
@@ -217,7 +221,7 @@ public abstract class StorageProviderContractTest {
         final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
 
         assertEquals(List.of(id), ids(claimed));
-        assertEquals(0, claimed.get(0).attempts());
+        assertEquals(0, claimed.getFirst().attempts());
 
         assertDoesNotThrow(() -> storage().release(id), "the claim belongs to this node");
     }
@@ -240,7 +244,7 @@ public abstract class StorageProviderContractTest {
 
         final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
         assertEquals(List.of(id), ids(reclaimed), "the re-queued job is due immediately");
-        assertEquals(1, reclaimed.get(0).attempts());
+        assertEquals(1, reclaimed.getFirst().attempts());
     }
 
     @Test
@@ -271,8 +275,10 @@ public abstract class StorageProviderContractTest {
 
     @Test
     void fetchDueAndClaimRespectsLimit() {
-        final var expected =
-                Set.of(newJob(Duration.ZERO), newJob(Duration.ZERO), newJob(Duration.ZERO));
+        final var first = newJob(Duration.ZERO);
+        final var second = newJob(Duration.ZERO);
+        final var third = newJob(Duration.ZERO);
+        final var expected = Set.of(first, second, third);
 
         final var limited = storage().fetchDueAndClaim(2);
         final var rest = storage().fetchDueAndClaim(CLAIM_LIMIT);
@@ -287,9 +293,9 @@ public abstract class StorageProviderContractTest {
 
     @Test
     void fetchDueAndClaimClaimsOldestScheduledFirst() {
+        final var first = newJob(Duration.ZERO);
         final var second = newJob(Duration.ZERO);
         final var third = newJob(Duration.ZERO);
-        final var first = newJob(Duration.ZERO);
 
         final var past = Instant.now().minusSeconds(1);
         inspector().setScheduledAt(first, past.minusSeconds(30));
@@ -318,7 +324,7 @@ public abstract class StorageProviderContractTest {
 
         final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
         assertEquals(List.of(id), ids(reclaimed), "a released job can be claimed again");
-        assertEquals(0, reclaimed.get(0).attempts(), "release does not count an attempt");
+        assertEquals(0, reclaimed.getFirst().attempts(), "release does not count an attempt");
     }
 
     @Test
@@ -463,7 +469,7 @@ public abstract class StorageProviderContractTest {
 
         final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
         assertEquals(List.of(id), ids(reclaimed));
-        assertEquals(1, reclaimed.get(0).attempts(), "the failed attempt is counted");
+        assertEquals(1, reclaimed.getFirst().attempts(), "the failed attempt is counted");
     }
 
     @Test
@@ -541,7 +547,7 @@ public abstract class StorageProviderContractTest {
 
         final var reclaimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
         assertEquals(List.of(id), ids(reclaimed), "a re-queued job is due immediately");
-        assertEquals(1, reclaimed.get(0).attempts(), "the re-queue counts the attempt");
+        assertEquals(1, reclaimed.getFirst().attempts(), "the re-queue counts the attempt");
     }
 
     @Test
@@ -613,7 +619,7 @@ public abstract class StorageProviderContractTest {
                 storage().newJob(Duration.ZERO, new JobDetails("params-job", params), options());
         final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
         assertEquals(List.of(id), ids(claimed), "the job with the params is claimable");
-        return claimed.get(0).details().params();
+        return claimed.getFirst().details().params();
     }
 
     /** Pretends the claim of the job expired, as if the node holding it had died. */
@@ -646,6 +652,46 @@ public abstract class StorageProviderContractTest {
                 storage().fetchDueAndClaim(CLAIM_LIMIT).isEmpty(),
                 "a finished job is not claimed again");
         assertEquals(0, storage().requeueOrphanedJobs(), "a finished job is not re-queued");
+    }
+
+    /**
+     * Asserts that {@code actual} holds the same value as {@code expected}: containers and scalars
+     * exactly, numbers by value because storage may narrow their boxed type.
+     */
+    private static void assertSameValue(
+            final @Nullable Object expected, final @Nullable Object actual) {
+        switch (expected) {
+            case null -> assertNull(actual);
+            case Map<?, ?> map -> {
+                if (!(actual instanceof Map<?, ?> actualMap)) {
+                    throw new AssertionError("expected a map but was: " + actual);
+                }
+                assertEquals(map.keySet(), actualMap.keySet());
+                map.forEach((key, value) -> assertSameValue(value, actualMap.get(key)));
+            }
+            case List<?> list -> {
+                if (!(actual instanceof List<?> actualList)) {
+                    throw new AssertionError("expected a list but was: " + actual);
+                }
+                assertEquals(list.size(), actualList.size());
+                for (var i = 0; i < list.size(); i++) {
+                    assertSameValue(list.get(i), actualList.get(i));
+                }
+            }
+            case Double number -> {
+                if (!(actual instanceof Number actualNumber)) {
+                    throw new AssertionError("expected a number but was: " + actual);
+                }
+                assertEquals(number.doubleValue(), actualNumber.doubleValue());
+            }
+            case Number number -> {
+                if (!(actual instanceof Number actualNumber) || actualNumber instanceof Double) {
+                    throw new AssertionError("expected a whole number but was: " + actual);
+                }
+                assertEquals(number.longValue(), actualNumber.longValue());
+            }
+            default -> assertEquals(expected, actual);
+        }
     }
 
     /**
