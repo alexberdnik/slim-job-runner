@@ -88,11 +88,35 @@ final class JsonTest {
     }
 
     @Test
+    void roundTripsRemainingControlCharacters() {
+        assertEquals(
+                "backspace \b formfeed \f carriage \r",
+                roundTrip("backspace \b formfeed \f carriage \r"));
+    }
+
+    @Test
+    void decodesAllStringEscapes() {
+        assertEquals("a/b\b\f\n\r\t\"\\", Json.decode("\"a\\/b\\b\\f\\n\\r\\t\\\"\\\\\""));
+        assertEquals("A", Json.decode("\"\\u0041\""));
+    }
+
+    @Test
+    void readsExponentNumbersAsDoubles() {
+        assertEquals(1000.0, assertInstanceOf(Double.class, Json.decode("1e3")));
+        assertEquals(1000.0, assertInstanceOf(Double.class, Json.decode("1E3")));
+    }
+
+    @Test
     void rejectsMalformedJson() {
         assertThrows(IllegalArgumentException.class, () -> Json.decode("["));
         assertThrows(IllegalArgumentException.class, () -> Json.decode("{\"key\" 1}"));
         assertThrows(IllegalArgumentException.class, () -> Json.decode("[1] extra"));
         assertThrows(IllegalArgumentException.class, () -> Json.decode("\"unterminated"));
+        assertThrows(IllegalArgumentException.class, () -> Json.decode("[1 2]"));
+        assertThrows(IllegalArgumentException.class, () -> Json.decode("{\"a\":1 \"b\":2}"));
+        assertThrows(IllegalArgumentException.class, () -> Json.decode("\"\\x\""));
+        assertThrows(IllegalArgumentException.class, () -> Json.decode("\"\\u12\""));
+        assertThrows(IllegalArgumentException.class, () -> Json.decode("tru"));
     }
 
     private static Map<String, Object> params() {

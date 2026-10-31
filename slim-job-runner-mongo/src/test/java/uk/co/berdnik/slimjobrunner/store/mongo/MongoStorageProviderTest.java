@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mongodb.client.MongoCollection;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
+import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageInspector;
 import uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest;
@@ -186,6 +188,11 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
             assertFalse(stored.containsKey(CLAIM_ID), "claim id is cleared: " + id);
             assertFalse(stored.containsKey(CLAIMED_UNTIL), "claim deadline is cleared: " + id);
         }
+    }
+
+    @Test
+    void malformedIdIsReportedAsNotFound() {
+        assertThrows(StorageException.class, () -> storage().release("not-an-object-id"));
     }
 
     @Test

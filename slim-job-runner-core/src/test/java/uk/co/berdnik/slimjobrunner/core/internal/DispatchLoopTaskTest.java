@@ -1,11 +1,15 @@
 package uk.co.berdnik.slimjobrunner.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -111,6 +115,53 @@ final class DispatchLoopTaskTest {
         assertEquals(0, submitted);
         assertEquals(2, slots.availablePermits());
         assertEquals(0, executor.queuedTasks());
+    }
+
+    @Test
+    void doesNotFetchWhenNoSlotsAreAvailable() {
+        slots.drainPermits();
+
+        assertEquals(0, task.dispatch());
+
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void ignoresReleaseFailureWhenExecutorRejects() {
+        final Executor rejectingExecutor =
+                command -> {
+                    throw new RejectedExecutionException("full");
+                };
+        final var localSlots = new Semaphore(2);
+        final var task =
+                new DispatchLoopTask(
+                        rejectingExecutor, storage, jobProcessor, jobAdded, localSlots, 0);
+        final var job = job("1");
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
+        doThrow(new RuntimeException("release failed")).when(storage).release("1");
+
+        assertEquals(0, task.dispatch());
+        assertEquals(2, localSlots.availablePermits());
+    }
+
+    @Test
+    void runDispatchesUntilInterrupted() throws Exception {
+        final var job = job("1");
+        when(storage.fetchDueAndClaim(anyInt())).thenReturn(List.of(job), List.of());
+        final var running =
+                new DispatchLoopTask(
+                        Runnable::run, storage, jobProcessor, new Signal(), new Semaphore(1), 10);
+
+        final var worker = Thread.ofVirtual().start(running);
+        try {
+            verify(jobProcessor, timeout(1000)).processJob(job);
+            verify(storage, timeout(1000).atLeast(2)).fetchDueAndClaim(anyInt());
+        } finally {
+            worker.interrupt();
+            worker.join(1000);
+        }
+
+        assertFalse(worker.isAlive());
     }
 
     private static Job job(final String id) {

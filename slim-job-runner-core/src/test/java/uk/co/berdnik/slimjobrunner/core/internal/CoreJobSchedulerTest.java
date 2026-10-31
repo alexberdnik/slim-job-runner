@@ -2,7 +2,9 @@ package uk.co.berdnik.slimjobrunner.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -84,6 +86,21 @@ final class CoreJobSchedulerTest {
 
         verify(dispatchWorker).interrupt();
         verify(cleanupWorker).interrupt();
+    }
+
+    @Test
+    void closeRestoresInterruptWhenJoinIsInterrupted() throws InterruptedException {
+        doThrow(new InterruptedException("join interrupted"))
+                .when(dispatchWorker)
+                .join(any(Duration.class));
+
+        Thread.currentThread().interrupt();
+        try {
+            scheduler.close();
+            assertTrue(Thread.interrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     private JobOptions createDefaultJobOptions() {

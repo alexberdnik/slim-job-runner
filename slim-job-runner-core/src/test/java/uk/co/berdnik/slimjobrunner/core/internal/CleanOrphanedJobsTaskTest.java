@@ -1,8 +1,10 @@
 package uk.co.berdnik.slimjobrunner.core.internal;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -22,5 +24,27 @@ final class CleanOrphanedJobsTaskTest {
         task.cleanOrphanedJobs();
 
         verify(storage, timeout(1000).atLeastOnce()).requeueOrphanedJobs();
+    }
+
+    @Test
+    void runCleansUntilInterrupted() throws Exception {
+        when(storage.requeueOrphanedJobs())
+                .thenThrow(new RuntimeException("storage failed"))
+                .thenReturn(1);
+
+        final var task =
+                new CleanOrphanedJobsTask(
+                        storage,
+                        new JobScheduler.Options(
+                                10, Duration.ZERO, Duration.ZERO, Duration.ofMillis(10)));
+        final var worker = Thread.ofVirtual().start(task);
+        try {
+            verify(storage, timeout(1000).atLeast(2)).requeueOrphanedJobs();
+        } finally {
+            worker.interrupt();
+            worker.join(1000);
+        }
+
+        assertFalse(worker.isAlive());
     }
 }
