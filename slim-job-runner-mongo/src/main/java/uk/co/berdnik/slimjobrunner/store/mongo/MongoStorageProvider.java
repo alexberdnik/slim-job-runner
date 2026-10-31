@@ -7,8 +7,7 @@ import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.DUE_FILTER;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.EXHAUSTED_ORPHAN_FILTER;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.FAIL_ORPHANED_PIPELINE;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.F_ID;
-import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.F_VERSION;
-import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.IDX_CLAIMED_AT;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.IDX_CLAIM_DEADLINE;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.IDX_SCHEDULED_AT;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.RELEASE_PIPELINE;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.REQUEUEABLE_ORPHAN_FILTER;
@@ -17,7 +16,12 @@ import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.SCHEDULED_AT_SORT;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.SUCCEEDED_PIPELINE;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.byId;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.claimCandidatesFilter;
-import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.claimedByMeFilter;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.claimPipeline;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.claimedByClaimFilter;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.claimedByMeProcessingFilter;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.failedPipeline;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.newJobDocument;
+import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.reschedulePipeline;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.toJob;
 import static uk.co.berdnik.slimjobrunner.store.mongo.Queries.writeDocumentPipeline;
 
@@ -27,9 +31,7 @@ import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.UpdateOptions;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
@@ -73,14 +75,9 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *       <td>absent</td>
  *     </tr>
  *     <tr>
- *       <th scope="row">{@code claimed_at}</th>
- *       <td>absent</td>
- *       <td>present</td>
- *       <td>absent</td>
- *       <td>absent</td>
- *     </tr>
- *     <tr>
- *       <th scope="row">{@code claimed_by}</th>
+ *       <th scope="row">
+ *         {@code claimed_at}, {@code claimed_until}, {@code claimed_by}, {@code claim_id}
+ *       </th>
  *       <td>absent</td>
  *       <td>present</td>
  *       <td>absent</td>
@@ -123,33 +120,36 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  * <p><sup>1</sup> {@code scheduled_at} is <em>not</em> unset when a job is claimed, so its presence
  * alone does not imply {@code SCHEDULED}. Use {@code claimed_by} to disambiguate.
  *
- * <p>The claim expires at {@code claimed_at + max_timeout_ms}, evaluated against the server clock
- * whenever orphaned jobs are searched for; the deadline itself is not persisted.
+ * <p>The claim deadline is stored in {@code claimed_until}, stamped at claim time as {@code $$NOW +
+ * max_timeout_ms} and compared with the server clock whenever orphaned jobs are searched for. The
+ * deadline is cleared when the claim ends.
  *
  * <p>Claiming a batch costs three roundtrips: one {@code find} of the oldest due candidates, one
  * {@code updateMany} that claims them, and one {@code find} that reads back the documents this call
  * won. The alternative, a {@code findOneAndUpdate} per job, costs one roundtrip per claimed job.
+ *
+ * <p>Each claim stamps a fresh {@code claim_id}. The read-back filters on it, so concurrent calls
+ * claiming for the same node each read back exactly their own documents, even when they race for
+ * the same candidates.
  */
 public final class MongoStorageProvider implements StorageProvider {
     private final MongoCollection<Document> jobs;
     private final String nodeId;
 
     private final Bson claimedByMeProcessingFilter;
-    private final List<Bson> claimPipeline;
 
     public MongoStorageProvider(final String nodeId, final MongoCollection<Document> jobs) {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.jobs = requireNonNull(jobs, "jobs");
-        this.claimedByMeProcessingFilter = Queries.claimedByMeProcessingFilter(nodeId);
-        this.claimPipeline = Queries.claimPipeline(nodeId);
+        this.claimedByMeProcessingFilter = claimedByMeProcessingFilter(nodeId);
         jobs.createIndex(IDX_SCHEDULED_AT);
-        jobs.createIndex(IDX_CLAIMED_AT);
+        jobs.createIndex(IDX_CLAIM_DEADLINE);
     }
 
     @Override
     public String newJob(final Duration delay, final JobDetails details, final JobOptions options) {
         final var id = new ObjectId().toHexString();
-        final var fields = Queries.newJobDocument(delay, details, options);
+        final var fields = newJobDocument(delay, details, options);
         jobs.updateOne(byId(id), writeDocumentPipeline(fields), new UpdateOptions().upsert(true));
         return id;
     }
@@ -165,13 +165,14 @@ public final class MongoStorageProvider implements StorageProvider {
             return List.of();
         }
 
+        final var claimId = new ObjectId();
         final var claimed =
-                jobs.updateMany(claimCandidatesFilter(candidates.keySet()), claimPipeline);
+                jobs.updateMany(claimCandidatesFilter(candidates), claimPipeline(nodeId, claimId));
         if (claimed.getModifiedCount() == 0) {
             return List.of();
         }
 
-        return readClaimed(candidates);
+        return readClaimed(claimId, candidates);
     }
 
     @Override
@@ -201,7 +202,7 @@ public final class MongoStorageProvider implements StorageProvider {
         final var job =
                 jobs.findOneAndUpdate(
                         byId(id, COMPLETABLE_FILTER),
-                        Queries.failedPipeline(error),
+                        failedPipeline(error),
                         new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
         requireJob(job, "job is already completed or not found: " + id);
     }
@@ -214,7 +215,7 @@ public final class MongoStorageProvider implements StorageProvider {
         final var job =
                 jobs.findOneAndUpdate(
                         byId(id, claimedByMeProcessingFilter),
-                        Queries.reschedulePipeline(error, retryDelay.toMillis()),
+                        reschedulePipeline(error, retryDelay.toMillis()),
                         new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
         requireJob(job, "job is already rescheduled or not found: " + id);
     }
@@ -236,9 +237,9 @@ public final class MongoStorageProvider implements StorageProvider {
         return (int) result.getModifiedCount();
     }
 
-    /** The oldest {@code limit} due jobs, as {@code id -> version the claim will stamp}. */
-    private Map<ObjectId, Integer> claimCandidates(final int limit) {
-        final var candidates = new LinkedHashMap<ObjectId, Integer>();
+    /** The ids of the oldest {@code limit} due jobs. */
+    private List<ObjectId> claimCandidates(final int limit) {
+        final var candidates = new ArrayList<ObjectId>();
         try (var cursor =
                 jobs.find(DUE_FILTER)
                         .sort(SCHEDULED_AT_SORT)
@@ -246,32 +247,27 @@ public final class MongoStorageProvider implements StorageProvider {
                         .projection(CANDIDATE_PROJECTION)
                         .iterator()) {
             while (cursor.hasNext()) {
-                final var doc = cursor.next();
-                candidates.put(doc.getObjectId(F_ID), doc.getInteger(F_VERSION) + 1);
+                candidates.add(cursor.next().getObjectId(F_ID));
             }
         }
         return candidates;
     }
 
     /**
-     * The candidates this call actually holds, oldest first.
+     * The jobs this call claimed, oldest first.
      *
-     * <p>A successful claim stamps the version seen before the claim plus one, so a document with
-     * exactly that version is the one this call claimed; anything else was claimed or completed by
-     * a concurrent call and is skipped.
+     * <p>{@code claimId} identifies one {@code fetchDueAndClaim} call, so the read-back returns
+     * exactly the documents this call won even if another call for the same node claims
+     * concurrently.
      */
-    private List<Job> readClaimed(final Map<ObjectId, Integer> candidates) {
+    private List<Job> readClaimed(final ObjectId claimId, final List<ObjectId> candidates) {
         final var claimed = new ArrayList<Job>(candidates.size());
         try (var cursor =
-                jobs.find(claimedByMeFilter(nodeId, candidates.keySet()))
+                jobs.find(claimedByClaimFilter(nodeId, claimId, candidates))
                         .sort(SCHEDULED_AT_SORT)
                         .iterator()) {
             while (cursor.hasNext()) {
-                final var doc = cursor.next();
-                final var expectedVersion = candidates.get(doc.getObjectId(F_ID));
-                if (expectedVersion != null && expectedVersion.equals(doc.getInteger(F_VERSION))) {
-                    claimed.add(toJob(doc));
-                }
+                claimed.add(toJob(cursor.next()));
             }
         }
         return claimed;

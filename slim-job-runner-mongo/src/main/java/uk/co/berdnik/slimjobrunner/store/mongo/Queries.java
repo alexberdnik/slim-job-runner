@@ -44,7 +44,9 @@ final class Queries {
     private static final String F_SCHEDULED_AT = "scheduled_at";
     private static final String F_UPDATED_AT = "updated_at";
     private static final String F_CLAIMED_AT = "claimed_at";
+    private static final String F_CLAIMED_UNTIL = "claimed_until";
     private static final String F_CLAIMED_BY = "claimed_by";
+    private static final String F_CLAIM_ID = "claim_id";
     private static final String F_ATTEMPTS = "attempts";
     private static final String F_LAST_ERROR = "last_error";
 
@@ -54,7 +56,9 @@ final class Queries {
     private static final String ERROR_RETRIES_EXHAUSTED = "job failed after exhausting retries";
 
     static final Bson IDX_SCHEDULED_AT = Indexes.ascending(F_STATE, F_SCHEDULED_AT);
-    static final Bson IDX_CLAIMED_AT = Indexes.ascending(F_STATE, F_CLAIMED_AT);
+
+    /** Orphan cleanup only scans expired claims; a stored deadline keeps that scan bounded. */
+    static final Bson IDX_CLAIM_DEADLINE = Indexes.ascending(F_STATE, F_CLAIMED_UNTIL);
 
     static final Bson COMPLETABLE_FILTER =
             Filters.in(F_STATE, State.PROCESSING.name(), State.SCHEDULED.name());
@@ -67,18 +71,18 @@ final class Queries {
     static final Bson REQUEUEABLE_ORPHAN_FILTER =
             Filters.and(
                     Filters.eq(F_STATE, State.PROCESSING.name()),
-                    expr("$lte", op("$add", ref(F_CLAIMED_AT), ref(F_MAX_TIMEOUT_MS)), NOW_REF),
+                    expr("$lte", ref(F_CLAIMED_UNTIL), NOW_REF),
                     expr("$lt", ref(F_ATTEMPTS), ref(F_MAX_RETRIES)));
 
     static final Bson EXHAUSTED_ORPHAN_FILTER =
             Filters.and(
                     Filters.eq(F_STATE, State.PROCESSING.name()),
-                    expr("$lte", op("$add", ref(F_CLAIMED_AT), ref(F_MAX_TIMEOUT_MS)), NOW_REF),
+                    expr("$lte", ref(F_CLAIMED_UNTIL), NOW_REF),
                     expr("$gte", ref(F_ATTEMPTS), ref(F_MAX_RETRIES)));
 
     static final Bson SCHEDULED_AT_SORT = Sorts.ascending(F_SCHEDULED_AT);
 
-    static final Bson CANDIDATE_PROJECTION = Projections.include(F_ID, F_VERSION);
+    static final Bson CANDIDATE_PROJECTION = Projections.include(F_ID);
 
     /** {@code PROCESSING -> SCHEDULED} without counting a failed attempt. */
     static final List<Bson> RELEASE_PIPELINE =
@@ -87,7 +91,7 @@ final class Queries {
                             field(F_STATE, State.SCHEDULED.name()),
                             atNow(F_UPDATED_AT),
                             inc(F_VERSION)),
-                    unset(F_CLAIMED_AT, F_CLAIMED_BY));
+                    unset(F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID));
 
     /** Successful completion of an attempt. */
     static final List<Bson> SUCCEEDED_PIPELINE =
@@ -97,7 +101,13 @@ final class Queries {
                             atNow(F_UPDATED_AT),
                             inc(F_VERSION),
                             inc(F_ATTEMPTS)),
-                    unset(F_SCHEDULED_AT, F_CLAIMED_AT, F_CLAIMED_BY, F_LAST_ERROR));
+                    unset(
+                            F_SCHEDULED_AT,
+                            F_CLAIMED_AT,
+                            F_CLAIMED_UNTIL,
+                            F_CLAIMED_BY,
+                            F_CLAIM_ID,
+                            F_LAST_ERROR));
 
     /** Re-queue after a processing timeout: due immediately, one attempt consumed. */
     static final List<Bson> REQUEUE_PIPELINE =
@@ -109,7 +119,7 @@ final class Queries {
                             inc(F_VERSION),
                             inc(F_ATTEMPTS),
                             field(F_LAST_ERROR, literal(ERROR_REQUEUED))),
-                    unset(F_CLAIMED_AT, F_CLAIMED_BY));
+                    unset(F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID));
 
     static final List<Bson> FAIL_ORPHANED_PIPELINE = failedPipeline(ERROR_RETRIES_EXHAUSTED);
 
@@ -141,9 +151,18 @@ final class Queries {
         return Filters.and(Filters.in(F_ID, ids), DUE_FILTER);
     }
 
-    /** The given jobs, if they are still held as {@code PROCESSING} by the given node. */
-    static Bson claimedByMeFilter(final String nodeId, final Collection<ObjectId> ids) {
-        return Filters.and(claimedByMeProcessingFilter(nodeId), Filters.in(F_ID, ids));
+    /**
+     * The given jobs, if they are still held as {@code PROCESSING} by the given node and claim.
+     *
+     * <p>The claim id identifies one {@code fetchDueAndClaim} call, so concurrent calls for the
+     * same node never read back each other's claims.
+     */
+    static Bson claimedByClaimFilter(
+            final String nodeId, final ObjectId claimId, final Collection<ObjectId> ids) {
+        return Filters.and(
+                claimedByMeProcessingFilter(nodeId),
+                Filters.eq(F_CLAIM_ID, claimId),
+                Filters.in(F_ID, ids));
     }
 
     /**
@@ -181,7 +200,7 @@ final class Queries {
                         inc(F_VERSION),
                         inc(F_ATTEMPTS),
                         field(F_LAST_ERROR, literal(error))),
-                unset(F_SCHEDULED_AT, F_CLAIMED_AT, F_CLAIMED_BY));
+                unset(F_SCHEDULED_AT, F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID));
     }
 
     /** Re-scheduling a job after a retryable failure. */
@@ -194,17 +213,19 @@ final class Queries {
                         inc(F_VERSION),
                         inc(F_ATTEMPTS),
                         field(F_LAST_ERROR, literal(error))),
-                unset(F_CLAIMED_AT, F_CLAIMED_BY));
+                unset(F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID));
     }
 
-    /** Claims a due job for the given node, stamping the claim time. */
-    static List<Bson> claimPipeline(final String nodeId) {
+    /** Claims a due job for the given node and call, stamping the claim time, deadline and id. */
+    static List<Bson> claimPipeline(final String nodeId, final ObjectId claimId) {
         return List.of(
                 set(
                         field(F_STATE, State.PROCESSING.name()),
                         atNow(F_UPDATED_AT),
                         atNow(F_CLAIMED_AT),
+                        field(F_CLAIMED_UNTIL, op("$add", NOW_REF, ref(F_MAX_TIMEOUT_MS))),
                         field(F_CLAIMED_BY, nodeId),
+                        field(F_CLAIM_ID, claimId),
                         inc(F_VERSION)),
                 unset(F_LAST_ERROR));
     }

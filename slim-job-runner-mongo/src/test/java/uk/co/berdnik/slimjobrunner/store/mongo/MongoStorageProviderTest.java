@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -48,6 +49,8 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     private static final String CREATED_AT = "created_at";
     private static final String SCHEDULED_AT = "scheduled_at";
     private static final String CLAIMED_AT = "claimed_at";
+    private static final String CLAIMED_UNTIL = "claimed_until";
+    private static final String CLAIM_ID = "claim_id";
     private static final String ATTEMPTS = "attempts";
     private static final String LAST_ERROR = "last_error";
 
@@ -143,11 +146,46 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
         storage().fetchDueAndClaim(10);
         final var claimed = rawJob(id);
         assertEquals(2, claimed.getInteger(VERSION));
-        assertNotNull(claimed.getDate(CLAIMED_AT), "the claim time is persisted");
-        assertFalse(claimed.containsKey("claimed_until"), "the deadline is not persisted");
+        final var claimedAt = requireNonNull(claimed.getDate(CLAIMED_AT)).getTime();
+        final var claimedUntil = requireNonNull(claimed.getDate(CLAIMED_UNTIL)).getTime();
+        assertEquals(
+                MAX_TIMEOUT.toMillis(),
+                claimedUntil - claimedAt,
+                "the deadline uses the job timeout");
 
         storage().markSucceeded(id);
         assertEquals(3, rawJob(id).getInteger(VERSION));
+        assertFalse(rawJob(id).containsKey(CLAIMED_UNTIL), "the deadline is cleared on completion");
+    }
+
+    @Test
+    void claimMetadataIsPresentOnlyWhileProcessing() {
+        final var released = newJob(Duration.ZERO);
+        final var succeeded = newJob(Duration.ZERO);
+        final var failed = newJob(Duration.ZERO);
+        final var rescheduled = newJob(Duration.ZERO);
+        final var requeued = newJob(Duration.ZERO);
+        storage().fetchDueAndClaim(10);
+
+        final var claimed = List.of(released, succeeded, failed, rescheduled, requeued);
+        for (final var id : claimed) {
+            final var stored = rawJob(id);
+            assertInstanceOf(ObjectId.class, stored.get(CLAIM_ID), "claim id is stamped");
+            assertNotNull(stored.getDate(CLAIMED_UNTIL), "claim deadline is stamped");
+        }
+
+        storage().release(released);
+        storage().markSucceeded(succeeded);
+        storage().markFailed(failed, "failure");
+        storage().markRescheduled(rescheduled, "retry", Duration.ofMinutes(1));
+        inspector().ageClaim(requeued, MAX_TIMEOUT.multipliedBy(2));
+        assertEquals(1, storage().requeueOrphanedJobs());
+
+        for (final var id : claimed) {
+            final var stored = rawJob(id);
+            assertFalse(stored.containsKey(CLAIM_ID), "claim id is cleared: " + id);
+            assertFalse(stored.containsKey(CLAIMED_UNTIL), "claim deadline is cleared: " + id);
+        }
     }
 
     @Test
@@ -188,12 +226,57 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
         assertEquals(expected, Set.copyOf(claimed), "every due job is handed out");
     }
 
+    @Test
+    void concurrentBatchClaimsOnOneProviderHandOutEachJobExactlyOnce() throws Exception {
+        for (int trial = 0; trial < 5; trial++) {
+            jobs().deleteMany(new Document());
+            final var expected = new HashSet<String>();
+            for (int i = 0; i < 400; i++) {
+                expected.add(newJob(Duration.ZERO));
+            }
+
+            final var claimed = new ArrayList<String>();
+            final var gate = new CountDownLatch(1);
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                final var tasks =
+                        List.of(
+                                executor.submit(
+                                        () -> {
+                                            gate.await();
+                                            return claimAll(storage(), 20);
+                                        }),
+                                executor.submit(
+                                        () -> {
+                                            gate.await();
+                                            return claimAll(storage(), 13);
+                                        }));
+                gate.countDown();
+                for (final var task : tasks) {
+                    claimed.addAll(task.get());
+                }
+            }
+
+            assertEquals(
+                    claimed.size(),
+                    Set.copyOf(claimed).size(),
+                    "trial " + trial + ": a job was handed out twice");
+            assertEquals(
+                    expected,
+                    Set.copyOf(claimed),
+                    "trial " + trial + ": every due job is handed out");
+        }
+    }
+
     /** Claims in small batches until the storage runs dry. */
     private static List<String> claimAll(final StorageProvider provider) {
+        return claimAll(provider, 7);
+    }
+
+    private static List<String> claimAll(final StorageProvider provider, final int batchSize) {
         final var claimed = new ArrayList<String>();
-        for (var batch = provider.fetchDueAndClaim(7); !batch.isEmpty(); ) {
+        for (var batch = provider.fetchDueAndClaim(batchSize); !batch.isEmpty(); ) {
             batch.forEach(job -> claimed.add(job.id()));
-            batch = provider.fetchDueAndClaim(7);
+            batch = provider.fetchDueAndClaim(batchSize);
         }
         return claimed;
     }
@@ -219,7 +302,10 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
 
         @Override
         public void ageClaim(final String id, final Duration age) {
-            setDate(id, CLAIMED_AT, Instant.now().minus(age));
+            final var claimedAt = Instant.now().minus(age);
+            final var maxTimeout = requireNonNull(rawJob(id).getLong(MAX_TIMEOUT_MS));
+            setDate(id, CLAIMED_AT, claimedAt);
+            setDate(id, CLAIMED_UNTIL, claimedAt.plusMillis(maxTimeout));
         }
 
         @Override

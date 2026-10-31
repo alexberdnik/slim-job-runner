@@ -12,6 +12,6 @@ public class SqliteDialect extends EpochMillisDialect {
     private static final String SQLITE_NOW = "unixepoch('now','subsec') * 1000";
 
     public SqliteDialect(final String table) {
-        super(table, SQLITE_NOW, "INTEGER PRIMARY KEY", "INTEGER", " STRICT", "");
+        super(table, SQLITE_NOW, "INTEGER PRIMARY KEY", "INTEGER", "STRICT", "");
     }
 }
