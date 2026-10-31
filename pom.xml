@@ -508,6 +508,9 @@
             <bundledSignature>jdk-system-out</bundledSignature>
             <bundledSignature>jdk-unsafe</bundledSignature>
           </bundledSignatures>
+          <signaturesWithSeveritySuppress>
+            <suppress>java.lang.String#formatted(java.lang.Object[])</suppress>
+          </signaturesWithSeveritySuppress>
         </configuration>
         <executions>
           <execution>

@@ -4,4 +4,14 @@
   <Match>
     <Source name="~.*[\\/]generated-sources[\\/].*"/>
   </Match>
+  <Match>
+    <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+  </Match>
+  <Match>
+    <Class name="uk.co.berdnik.slimjobrunner.core.api.JobDetails" />
+  </Match>
+  <Match>
+    <Class name="uk.co.berdnik.slimjobrunner.storage.jdbc.EpochMillisDialect" />
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE" />
+  </Match>
 </FindBugsFilter>

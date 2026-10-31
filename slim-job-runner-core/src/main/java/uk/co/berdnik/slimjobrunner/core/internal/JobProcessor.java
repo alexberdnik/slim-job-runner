@@ -49,7 +49,7 @@ public final class JobProcessor {
                         job.id(),
                         Objects.toString(
                                 e.getMessage(),
-                                "job failed after %s attempts".formatted(job.attempts())));
+                                "job failed after " + job.attempts() + " attempts"));
             }
         }
     }

@@ -47,7 +47,7 @@ public final class CoreJobScheduler implements JobScheduler {
         this.cleanupWorker = cleaner;
     }
 
-    public CoreJobScheduler(
+    CoreJobScheduler(
             final StorageProvider storage,
             final JobOptions defaultJobOptions,
             final Signal jobAdded,
