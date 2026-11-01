@@ -40,9 +40,7 @@ import uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest;
  */
 final class MongoStorageProviderTest extends StorageProviderContractTest {
 
-    /** Persisted field names, see {@link Queries}. */
     private static final String ID = "_id";
-
     private static final String VERSION = "version";
     private static final String STATE = "state";
     private static final String TYPE = "type";
