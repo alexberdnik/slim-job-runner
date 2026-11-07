@@ -33,12 +33,12 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
         dataSource.setBusyTimeout(10_000);
         JdbcSqliteStorageProviderTest.dataSource = dataSource;
         inspector = new JdbcStorageInspector(dataSource, TABLE);
-        new JdbcStorageProvider(NODE_ID, TABLE, dataSource);
+        new JdbcStorageProvider(NODE_ID, dataSource, new SqliteDialect(TABLE));
     }
 
     @Override
     protected StorageProvider createProvider(final String nodeId) {
-        return new JdbcStorageProvider(nodeId, TABLE, dataSource());
+        return new JdbcStorageProvider(nodeId, dataSource(), new SqliteDialect(TABLE));
     }
 
     @Override
@@ -71,7 +71,8 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
                 INSERT INTO jobs (
                     version, state, type, params, max_retries, max_timeout_ms,
                     created_at, scheduled_at, updated_at, attempts)
-                VALUES (1, 'SCHEDULED', 'raw', ?, 10, 60000, 0, 0, 0, 0)""";
+                VALUES (1, 'SCHEDULED', 'raw', ?, 10, 60000, 0, 0, 0, 0)\
+                """;
         try (var connection = dataSource().getConnection();
                 var statement = connection.prepareStatement(sql)) {
             statement.setString(1, params);

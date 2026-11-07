@@ -245,16 +245,14 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 final var tasks =
                         List.of(
-                                executor.submit(
-                                        () -> {
-                                            gate.await();
-                                            return claimAll(storage(), 20);
-                                        }),
-                                executor.submit(
-                                        () -> {
-                                            gate.await();
-                                            return claimAll(storage(), 13);
-                                        }));
+                                executor.submit(() -> {
+                                    gate.await();
+                                    return claimAll(storage(), 20);
+                                }),
+                                executor.submit(() -> {
+                                    gate.await();
+                                    return claimAll(storage(), 13);
+                                }));
                 gate.countDown();
                 for (final var task : tasks) {
                     claimed.addAll(task.get());

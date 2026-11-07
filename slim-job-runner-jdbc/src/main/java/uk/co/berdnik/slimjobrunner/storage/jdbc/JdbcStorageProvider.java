@@ -30,11 +30,6 @@ public final class JdbcStorageProvider implements StorageProvider {
     private final Dialect dialect;
 
     public JdbcStorageProvider(
-            final String nodeId, final String table, final DataSource dataSource) {
-        this(nodeId, dataSource, new SqliteDialect(table));
-    }
-
-    public JdbcStorageProvider(
             final String nodeId, final DataSource dataSource, final Dialect dialect) {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.dataSource = requireNonNull(dataSource, "dataSource");
@@ -52,40 +47,36 @@ public final class JdbcStorageProvider implements StorageProvider {
         if (limit <= 0) {
             return List.of();
         }
-        return execute(
-                connection -> {
-                    final var claimed =
-                            new ArrayList<>(dialect.fetchDueAndClaim(connection, nodeId, limit));
-                    claimed.sort(DUE_ORDER);
-                    return List.copyOf(claimed);
-                });
+        return execute(connection -> {
+            final var claimed =
+                    new ArrayList<>(dialect.fetchDueAndClaim(connection, nodeId, limit));
+            claimed.sort(DUE_ORDER);
+            return List.copyOf(claimed);
+        });
     }
 
     @Override
     public void release(final String id) {
-        execute(
-                connection -> {
-                    dialect.releaseJob(connection, nodeId, id);
-                    return 0;
-                });
+        execute(connection -> {
+            dialect.releaseJob(connection, nodeId, id);
+            return 0;
+        });
     }
 
     @Override
     public void markSucceeded(final String id) {
-        execute(
-                connection -> {
-                    dialect.markSucceeded(connection, id);
-                    return 0;
-                });
+        execute(connection -> {
+            dialect.markSucceeded(connection, id);
+            return 0;
+        });
     }
 
     @Override
     public void markFailed(final String id, final String error) {
-        execute(
-                connection -> {
-                    dialect.markFailed(connection, id, error);
-                    return 0;
-                });
+        execute(connection -> {
+            dialect.markFailed(connection, id, error);
+            return 0;
+        });
     }
 
     @Override
@@ -93,11 +84,10 @@ public final class JdbcStorageProvider implements StorageProvider {
         if (retryDelay.isNegative()) {
             throw new IllegalArgumentException("retryDelay must not be negative");
         }
-        execute(
-                connection -> {
-                    dialect.markRescheduled(connection, nodeId, id, error, retryDelay);
-                    return 0;
-                });
+        execute(connection -> {
+            dialect.markRescheduled(connection, nodeId, id, error, retryDelay);
+            return 0;
+        });
     }
 
     @Override

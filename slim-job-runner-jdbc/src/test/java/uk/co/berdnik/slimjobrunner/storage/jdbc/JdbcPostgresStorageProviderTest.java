@@ -75,11 +75,10 @@ final class JdbcPostgresStorageProviderTest extends StorageProviderContractTest 
         try {
             for (int i = 0; i < 4; i++) {
                 futures.add(
-                        pool.submit(
-                                () -> {
-                                    start.await();
-                                    return provider.fetchDueAndClaim(50);
-                                }));
+                        pool.submit(() -> {
+                            start.await();
+                            return provider.fetchDueAndClaim(50);
+                        }));
             }
             start.countDown();
             final var claimed = new ArrayList<String>();

@@ -70,14 +70,13 @@ public final class DispatchLoopTask implements Runnable {
         try {
             for (final var job : jobs) {
                 try {
-                    executor.execute(
-                            () -> {
-                                try {
-                                    jobProcessor.processJob(job);
-                                } finally {
-                                    availableSlots.release();
-                                }
-                            });
+                    executor.execute(() -> {
+                        try {
+                            jobProcessor.processJob(job);
+                        } finally {
+                            availableSlots.release();
+                        }
+                    });
                     submitted++;
                 } catch (final RejectedExecutionException e) {
                     LOGGER.log(Level.WARNING, "dispatch: job rejected {0}", job.id());

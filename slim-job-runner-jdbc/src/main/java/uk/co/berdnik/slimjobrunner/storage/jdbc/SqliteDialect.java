@@ -9,7 +9,7 @@ package uk.co.berdnik.slimjobrunner.storage.jdbc;
  * the only statement in its transaction.
  */
 public class SqliteDialect extends EpochMillisDialect {
-    private static final String SQLITE_NOW = "unixepoch('now','subsec') * 1000";
+    private static final String SQLITE_NOW = "CAST(unixepoch('now','subsec') * 1000 AS INTEGER)";
 
     public SqliteDialect(final String table) {
         super(table, SQLITE_NOW, "INTEGER PRIMARY KEY", "INTEGER", "STRICT", "");

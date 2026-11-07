@@ -172,7 +172,6 @@ public final class InMemoryStorageProvider implements StorageProvider {
             throw new StorageException("job is already completed or not found: " + id);
         }
         jobs.remove(id);
-        ;
     }
 
     private InMemoryJob claimed(final InMemoryJob job, final Instant now) {

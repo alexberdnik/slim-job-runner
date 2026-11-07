@@ -47,122 +47,130 @@ abstract class EpochMillisDialect implements Dialect {
         requireNonNull(table, "table");
         insertJob =
                 """
-            INSERT INTO %s (
-                version, state, type, params, max_retries,
-                max_timeout_ms, created_at, scheduled_at, updated_at, attempts)
-            VALUES
-                (1, 'SCHEDULED', ?, ?, ?, ?, %s, %s + ?, %s, 0)"""
+                INSERT INTO %s (
+                    version, state, type, params, max_retries,
+                    max_timeout_ms, created_at, scheduled_at, updated_at, attempts)
+                VALUES
+                    (1, 'SCHEDULED', ?, ?, ?, ?, %s, %s + ?, %s, 0)\
+                """
                         .formatted(table, now, now, now);
         claimDueJobs =
                 """
-            UPDATE %s
-            SET
-                state = 'PROCESSING',
-                claimed_at = %s,
-                claimed_by = ?,
-                updated_at = %s,
-                version = version + 1
-            WHERE id IN (
-                SELECT id
-                FROM %s
-                WHERE state = 'SCHEDULED'
-                  AND scheduled_at <= %s
-                ORDER BY scheduled_at, created_at LIMIT ?%s)
-            RETURNING *"""
+                UPDATE %s
+                SET
+                    state = 'PROCESSING',
+                    claimed_at = %s,
+                    claimed_by = ?,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id IN (
+                    SELECT id
+                    FROM %s
+                    WHERE state = 'SCHEDULED'
+                      AND scheduled_at <= %s
+                    ORDER BY scheduled_at, created_at LIMIT ?%s)
+                RETURNING *\
+                """
                         .formatted(table, now, now, table, now, claimRowLock);
         releaseJob =
                 """
-            UPDATE %s
-            SET
-                state = 'SCHEDULED',
-                claimed_at = NULL,
-                claimed_by = NULL,
-                updated_at = %s,
-                version = version + 1
-            WHERE id = ?
-              AND state = 'PROCESSING'
-                  AND claimed_by = ?"""
+                UPDATE %s
+                SET
+                    state = 'SCHEDULED',
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                  AND state = 'PROCESSING'
+                      AND claimed_by = ?\
+                """
                         .formatted(table, now);
         succeedJob =
                 """
-            UPDATE %s
-            SET
-                state = 'SUCCEEDED',
-                attempts = attempts + 1,
-                scheduled_at = NULL,
-                claimed_at = NULL,
-                claimed_by = NULL,
-                last_error = NULL,
-                updated_at = %s,
-                version = version + 1
-            WHERE id = ?
-              AND state IN ('SCHEDULED', 'PROCESSING')"""
+                UPDATE %s
+                SET
+                    state = 'SUCCEEDED',
+                    attempts = attempts + 1,
+                    scheduled_at = NULL,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    last_error = NULL,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                  AND state IN ('SCHEDULED', 'PROCESSING')\
+                """
                         .formatted(table, now);
         failJob =
                 """
-            UPDATE %s
-            SET
-                state = 'FAILED',
-                attempts = attempts + 1,
-                scheduled_at = NULL,
-                claimed_at = NULL,
-                claimed_by = NULL,
-                last_error = ?,
-                updated_at = %s,
-                version = version + 1
-            WHERE id = ?
-                  AND state IN ('SCHEDULED', 'PROCESSING')"""
+                UPDATE %s
+                SET
+                    state = 'FAILED',
+                    attempts = attempts + 1,
+                    scheduled_at = NULL,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    last_error = ?,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                      AND state IN ('SCHEDULED', 'PROCESSING')\
+                """
                         .formatted(table, now);
         rescheduleJob =
                 """
-            UPDATE %s
-            SET
-                state = 'SCHEDULED',
-                scheduled_at = %s + ?,
-                attempts = attempts + 1,
-                claimed_at = NULL,
-                claimed_by = NULL,
-                last_error = ?,
-                updated_at = %s,
-                version = version + 1
-            WHERE id = ?
-              AND state = 'PROCESSING'
-              AND claimed_by = ?"""
+                UPDATE %s
+                SET
+                    state = 'SCHEDULED',
+                    scheduled_at = %s + ?,
+                    attempts = attempts + 1,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    last_error = ?,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                  AND state = 'PROCESSING'
+                  AND claimed_by = ?\
+                """
                         .formatted(table, now, now);
         requeueOrphaned =
                 """
-            UPDATE %s
-            SET
-                state = CASE WHEN attempts < max_retries THEN 'SCHEDULED' ELSE 'FAILED' END,
-                scheduled_at = CASE WHEN attempts < max_retries THEN %s ELSE NULL END,
-                last_error = CASE WHEN attempts < max_retries THEN ? ELSE ? END,
-                attempts = attempts + 1,
-                claimed_at = NULL,
-                claimed_by = NULL,
-                updated_at = %s,
-                version = version + 1
-            WHERE state = 'PROCESSING'
-              AND claimed_at + max_timeout_ms <= %s"""
+                UPDATE %s
+                SET
+                    state = CASE WHEN attempts < max_retries THEN 'SCHEDULED' ELSE 'FAILED' END,
+                    scheduled_at = CASE WHEN attempts < max_retries THEN %s ELSE NULL END,
+                    last_error = CASE WHEN attempts < max_retries THEN ? ELSE ? END,
+                    attempts = attempts + 1,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE state = 'PROCESSING'
+                  AND claimed_at + max_timeout_ms <= %s\
+                """
                         .formatted(table, now, now, now);
         createSchema =
                 List.of(
                         """
-                CREATE TABLE IF NOT EXISTS %s (
-                    id %s,
-                    version INTEGER NOT NULL,
-                    state TEXT NOT NULL,
-                    type TEXT NOT NULL,
-                    params TEXT NOT NULL,
-                    max_retries INTEGER NOT NULL,
-                    max_timeout_ms INTEGER NOT NULL,
-                    created_at %s NOT NULL,
-                    scheduled_at %s,
-                    updated_at %s NOT NULL,
-                    claimed_at %s,
-                    claimed_by TEXT,
-                    attempts INTEGER NOT NULL,
-                    last_error TEXT
-                    ) %s"""
+                        CREATE TABLE IF NOT EXISTS %s (
+                            id %s,
+                            version INTEGER NOT NULL,
+                            state TEXT NOT NULL,
+                            type TEXT NOT NULL,
+                            params TEXT NOT NULL,
+                            max_retries INTEGER NOT NULL,
+                            max_timeout_ms INTEGER NOT NULL,
+                            created_at %s NOT NULL,
+                            scheduled_at %s,
+                            updated_at %s NOT NULL,
+                            claimed_at %s,
+                            claimed_by TEXT,
+                            attempts INTEGER NOT NULL,
+                            last_error TEXT
+                            ) %s\
+                        """
                                 .formatted(
                                         table,
                                         idColumn,
@@ -202,14 +210,17 @@ abstract class EpochMillisDialect implements Dialect {
     @Override
     public List<JdbcJob> fetchDueAndClaim(
             final Connection connection, final String nodeId, final int limit) throws SQLException {
-        return query(
-                connection,
-                claimDueJobs,
-                statement -> {
-                    statement.setString(1, nodeId);
-                    statement.setInt(2, limit);
-                },
-                EpochMillisDialect::toJob);
+        try (var statement = connection.prepareStatement(claimDueJobs)) {
+            statement.setString(1, nodeId);
+            statement.setInt(2, limit);
+            final var jobs = new ArrayList<JdbcJob>();
+            try (var resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    jobs.add(toJob(resultSet));
+                }
+            }
+            return jobs;
+        }
     }
 
     @Override
@@ -324,39 +335,11 @@ abstract class EpochMillisDialect implements Dialect {
         }
     }
 
-    private static <T> List<T> query(
-            final Connection connection,
-            final String sql,
-            final Binder binder,
-            final Mapper<T> mapper)
-            throws SQLException {
-        try (var statement = connection.prepareStatement(sql)) {
-            binder.bind(statement);
-            final var result = new ArrayList<T>();
-            try (var resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    result.add(mapper.map(resultSet));
-                }
-            }
-            return result;
-        }
-    }
-
     private static long longId(final String id) {
         try {
             return Long.parseLong(id);
         } catch (final NumberFormatException e) {
             throw new StorageException("job not found: " + id);
         }
-    }
-
-    @FunctionalInterface
-    private interface Mapper<T> {
-        T map(ResultSet statement) throws SQLException;
-    }
-
-    @FunctionalInterface
-    private interface Binder {
-        void bind(PreparedStatement statement) throws SQLException;
     }
 }
