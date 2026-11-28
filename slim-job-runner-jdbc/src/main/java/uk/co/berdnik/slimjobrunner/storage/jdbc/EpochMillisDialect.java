@@ -21,8 +21,8 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
  * Dialect for databases that store timestamps as epoch milliseconds and job ids as integers.
  *
  * <p>Subclasses only supply the database specific SQL fragments: the expression for the current
- * time, the id and timestamp column types, the options appended to the {@code CREATE TABLE}
- * statement, and the row lock clause used when claiming due jobs.
+ * time, every DDL statement that creates the schema, and the row lock clause used when claiming
+ * due jobs.
  */
 abstract class EpochMillisDialect implements Dialect {
     private static final String ERROR_REQUEUED = "job re-queued after processing timeout";
@@ -40,11 +40,10 @@ abstract class EpochMillisDialect implements Dialect {
     EpochMillisDialect(
             final String table,
             final String now,
-            final String idColumn,
-            final String timestampColumn,
-            final String tableOptions,
+            final List<String> schema,
             final String claimRowLock) {
         requireNonNull(table, "table");
+        createSchema = requireNonNull(schema, "schema");
         insertJob =
                 """
                 INSERT INTO %s (
@@ -151,38 +150,6 @@ abstract class EpochMillisDialect implements Dialect {
                   AND claimed_at + max_timeout_ms <= %s\
                 """
                         .formatted(table, now, now, now);
-        createSchema =
-                List.of(
-                        """
-                        CREATE TABLE IF NOT EXISTS %s (
-                            id %s,
-                            version INTEGER NOT NULL,
-                            state TEXT NOT NULL,
-                            type TEXT NOT NULL,
-                            params TEXT NOT NULL,
-                            max_retries INTEGER NOT NULL,
-                            max_timeout_ms INTEGER NOT NULL,
-                            created_at %s NOT NULL,
-                            scheduled_at %s,
-                            updated_at %s NOT NULL,
-                            claimed_at %s,
-                            claimed_by TEXT,
-                            attempts INTEGER NOT NULL,
-                            last_error TEXT
-                            ) %s\
-                        """
-                                .formatted(
-                                        table,
-                                        idColumn,
-                                        timestampColumn,
-                                        timestampColumn,
-                                        timestampColumn,
-                                        timestampColumn,
-                                        tableOptions),
-                        "CREATE INDEX IF NOT EXISTS %s_due ON %s (state, scheduled_at)"
-                                .formatted(table, table),
-                        "CREATE INDEX IF NOT EXISTS %s_claims ON %s (state, claimed_at)"
-                                .formatted(table, table));
     }
 
     @Override

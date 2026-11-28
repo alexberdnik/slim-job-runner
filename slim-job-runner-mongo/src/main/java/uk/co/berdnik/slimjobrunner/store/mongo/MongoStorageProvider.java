@@ -6,10 +6,8 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Aggregates;
 import com.mongodb.client.model.Field;
 import com.mongodb.client.model.Filters;
-import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.Indexes;
 import com.mongodb.client.model.Projections;
-import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.UpdateOptions;
 import java.time.Duration;
@@ -19,7 +17,6 @@ import java.util.Map;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
-import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
@@ -227,8 +224,8 @@ public final class MongoStorageProvider implements StorageProvider {
 
     @Override
     public void release(final String id) {
-        final var job =
-                jobs.findOneAndUpdate(
+        final var updated =
+                jobs.updateOne(
                         Filters.and(
                                 byId(id),
                                 Filters.eq(F_STATE, State.PROCESSING.name()),
@@ -239,17 +236,14 @@ public final class MongoStorageProvider implements StorageProvider {
                                         field(F_UPDATED_AT, NOW_REF),
                                         inc(F_VERSION)),
                                 Aggregates.unset(
-                                        F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)),
-                        new FindOneAndUpdateOptions()
-                                .sort(Sorts.ascending(F_SCHEDULED_AT))
-                                .returnDocument(ReturnDocument.AFTER));
-        requireJob(job, "job is already released or not found: " + id);
+                                        F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)));
+        requireUpdate(updated.getMatchedCount(), "job is already released or not found: " + id);
     }
 
     @Override
     public void markSucceeded(final String id) {
-        final var job =
-                jobs.findOneAndUpdate(
+        final var updated =
+                jobs.updateOne(
                         Filters.and(
                                 byId(id),
                                 Filters.in(
@@ -266,15 +260,14 @@ public final class MongoStorageProvider implements StorageProvider {
                                         F_CLAIMED_UNTIL,
                                         F_CLAIMED_BY,
                                         F_CLAIM_ID,
-                                        F_LAST_ERROR)),
-                        new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        requireJob(job, "job is already completed or not found: " + id);
+                                        F_LAST_ERROR)));
+        requireUpdate(updated.getMatchedCount(), "job is already completed or not found: " + id);
     }
 
     @Override
     public void markFailed(final String id, final String error) {
-        final var job =
-                jobs.findOneAndUpdate(
+        final var updated =
+                jobs.updateOne(
                         Filters.and(
                                 byId(id),
                                 Filters.in(
@@ -291,9 +284,8 @@ public final class MongoStorageProvider implements StorageProvider {
                                         F_CLAIMED_AT,
                                         F_CLAIMED_UNTIL,
                                         F_CLAIMED_BY,
-                                        F_CLAIM_ID)),
-                        new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        requireJob(job, "job is already completed or not found: " + id);
+                                        F_CLAIM_ID)));
+        requireUpdate(updated.getMatchedCount(), "job is already completed or not found: " + id);
     }
 
     @Override
@@ -302,8 +294,8 @@ public final class MongoStorageProvider implements StorageProvider {
             throw new IllegalArgumentException("retryDelay must not be negative");
         }
         final long retryDelayMillis = retryDelay.toMillis();
-        final var job =
-                jobs.findOneAndUpdate(
+        final var updated =
+                jobs.updateOne(
                         Filters.and(
                                 byId(id),
                                 Filters.eq(F_STATE, State.PROCESSING.name()),
@@ -319,9 +311,9 @@ public final class MongoStorageProvider implements StorageProvider {
                                         inc(F_ATTEMPTS),
                                         field(F_LAST_ERROR, literal(error))),
                                 Aggregates.unset(
-                                        F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)),
-                        new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        requireJob(job, "job is already rescheduled or not found: " + id);
+                                        F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)));
+        requireUpdate(
+                updated.getMatchedCount(), "job is already rescheduled or not found: " + id);
     }
 
     @Override
@@ -376,8 +368,8 @@ public final class MongoStorageProvider implements StorageProvider {
         return failedCount + requeuedCount;
     }
 
-    private static void requireJob(final @Nullable Document job, final String message) {
-        if (job == null) {
+    private static void requireUpdate(final long matchedCount, final String message) {
+        if (matchedCount == 0) {
             throw new StorageException(message);
         }
     }
