@@ -11,7 +11,6 @@
     <Class name="uk.co.berdnik.slimjobrunner.core.api.JobDetails" />
   </Match>
   <Match>
-    <Class name="uk.co.berdnik.slimjobrunner.storage.jdbc.EpochMillisDialect" />
     <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE" />
   </Match>
 </FindBugsFilter>

@@ -21,8 +21,8 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
  * Dialect for databases that store timestamps as epoch milliseconds and job ids as integers.
  *
  * <p>Subclasses only supply the database specific SQL fragments: the expression for the current
- * time, every DDL statement that creates the schema, and the row lock clause used when claiming
- * due jobs.
+ * time, every DDL statement that creates the schema, and the row lock clause used when claiming due
+ * jobs.
  */
 abstract class EpochMillisDialect implements Dialect {
     private static final String ERROR_REQUEUED = "job re-queued after processing timeout";

@@ -29,7 +29,8 @@ public class SqliteDialect extends EpochMillisDialect {
                 claimed_by TEXT,
                 attempts INTEGER NOT NULL,
                 last_error TEXT
-            ) STRICT""";
+            ) STRICT\
+            """;
 
     public SqliteDialect(final String table) {
         super(

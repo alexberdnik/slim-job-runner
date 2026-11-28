@@ -28,7 +28,8 @@ public class PostgresDialect extends EpochMillisDialect {
                 claimed_by TEXT,
                 attempts INTEGER NOT NULL,
                 last_error TEXT
-            )""";
+            )\
+            """;
 
     public PostgresDialect(final String table) {
         super(

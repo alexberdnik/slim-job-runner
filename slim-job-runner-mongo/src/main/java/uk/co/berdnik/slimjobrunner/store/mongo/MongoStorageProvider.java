@@ -312,8 +312,7 @@ public final class MongoStorageProvider implements StorageProvider {
                                         field(F_LAST_ERROR, literal(error))),
                                 Aggregates.unset(
                                         F_CLAIMED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)));
-        requireUpdate(
-                updated.getMatchedCount(), "job is already rescheduled or not found: " + id);
+        requireUpdate(updated.getMatchedCount(), "job is already rescheduled or not found: " + id);
     }
 
     @Override
