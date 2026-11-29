@@ -1,7 +1,5 @@
 package uk.co.berdnik.slimjobrunner.storage.jdbc;
 
-import static java.util.Objects.requireNonNull;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -20,137 +18,12 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
 /**
  * Dialect for databases that store timestamps as epoch milliseconds and job ids as integers.
  *
- * <p>Subclasses only supply the database specific SQL fragments: the expression for the current
- * time, every DDL statement that creates the schema, and the row lock clause used when claiming due
- * jobs.
+ * <p>Subclasses supply every SQL statement; this class only binds parameters, executes the
+ * statements and maps the rows.
  */
 abstract class EpochMillisDialect implements Dialect {
     private static final String ERROR_REQUEUED = "job re-queued after processing timeout";
     private static final String ERROR_RETRIES_EXHAUSTED = "job failed after exhausting retries";
-
-    private final String insertJob;
-    private final String claimDueJobs;
-    private final String releaseJob;
-    private final String succeedJob;
-    private final String failJob;
-    private final String rescheduleJob;
-    private final String requeueOrphaned;
-    private final List<String> createSchema;
-
-    EpochMillisDialect(
-            final String table,
-            final String now,
-            final List<String> schema,
-            final String claimRowLock) {
-        requireNonNull(table, "table");
-        createSchema = requireNonNull(schema, "schema");
-        insertJob =
-                """
-                INSERT INTO %s (
-                    version, state, type, params, max_retries,
-                    max_timeout_ms, created_at, scheduled_at, updated_at, attempts)
-                VALUES
-                    (1, 'SCHEDULED', ?, ?, ?, ?, %s, %s + ?, %s, 0)\
-                """
-                        .formatted(table, now, now, now);
-        claimDueJobs =
-                """
-                UPDATE %s
-                SET
-                    state = 'PROCESSING',
-                    claimed_at = %s,
-                    claimed_by = ?,
-                    updated_at = %s,
-                    version = version + 1
-                WHERE id IN (
-                    SELECT id
-                    FROM %s
-                    WHERE state = 'SCHEDULED'
-                      AND scheduled_at <= %s
-                    ORDER BY scheduled_at, created_at LIMIT ?%s)
-                RETURNING *\
-                """
-                        .formatted(table, now, now, table, now, claimRowLock);
-        releaseJob =
-                """
-                UPDATE %s
-                SET
-                    state = 'SCHEDULED',
-                    claimed_at = NULL,
-                    claimed_by = NULL,
-                    updated_at = %s,
-                    version = version + 1
-                WHERE id = ?
-                  AND state = 'PROCESSING'
-                      AND claimed_by = ?\
-                """
-                        .formatted(table, now);
-        succeedJob =
-                """
-                UPDATE %s
-                SET
-                    state = 'SUCCEEDED',
-                    attempts = attempts + 1,
-                    scheduled_at = NULL,
-                    claimed_at = NULL,
-                    claimed_by = NULL,
-                    last_error = NULL,
-                    updated_at = %s,
-                    version = version + 1
-                WHERE id = ?
-                  AND state IN ('SCHEDULED', 'PROCESSING')\
-                """
-                        .formatted(table, now);
-        failJob =
-                """
-                UPDATE %s
-                SET
-                    state = 'FAILED',
-                    attempts = attempts + 1,
-                    scheduled_at = NULL,
-                    claimed_at = NULL,
-                    claimed_by = NULL,
-                    last_error = ?,
-                    updated_at = %s,
-                    version = version + 1
-                WHERE id = ?
-                      AND state IN ('SCHEDULED', 'PROCESSING')\
-                """
-                        .formatted(table, now);
-        rescheduleJob =
-                """
-                UPDATE %s
-                SET
-                    state = 'SCHEDULED',
-                    scheduled_at = %s + ?,
-                    attempts = attempts + 1,
-                    claimed_at = NULL,
-                    claimed_by = NULL,
-                    last_error = ?,
-                    updated_at = %s,
-                    version = version + 1
-                WHERE id = ?
-                  AND state = 'PROCESSING'
-                  AND claimed_by = ?\
-                """
-                        .formatted(table, now, now);
-        requeueOrphaned =
-                """
-                UPDATE %s
-                SET
-                    state = CASE WHEN attempts < max_retries THEN 'SCHEDULED' ELSE 'FAILED' END,
-                    scheduled_at = CASE WHEN attempts < max_retries THEN %s ELSE NULL END,
-                    last_error = CASE WHEN attempts < max_retries THEN ? ELSE ? END,
-                    attempts = attempts + 1,
-                    claimed_at = NULL,
-                    claimed_by = NULL,
-                    updated_at = %s,
-                    version = version + 1
-                WHERE state = 'PROCESSING'
-                  AND claimed_at + max_timeout_ms <= %s\
-                """
-                        .formatted(table, now, now, now);
-    }
 
     @Override
     public String newJob(
@@ -160,7 +33,7 @@ abstract class EpochMillisDialect implements Dialect {
             final JobOptions options)
             throws SQLException {
         try (var statement =
-                connection.prepareStatement(insertJob, Statement.RETURN_GENERATED_KEYS)) {
+                connection.prepareStatement(sqlNewJob(), Statement.RETURN_GENERATED_KEYS)) {
             statement.setString(1, details.type());
             statement.setString(2, Json.encode(details.params()));
             statement.setInt(3, options.maxRetries());
@@ -177,7 +50,7 @@ abstract class EpochMillisDialect implements Dialect {
     @Override
     public List<JdbcJob> fetchDueAndClaim(
             final Connection connection, final String nodeId, final int limit) throws SQLException {
-        try (var statement = connection.prepareStatement(claimDueJobs)) {
+        try (var statement = connection.prepareStatement(sqlClaimDueJobs())) {
             statement.setString(1, nodeId);
             statement.setInt(2, limit);
             final var jobs = new ArrayList<JdbcJob>();
@@ -194,7 +67,7 @@ abstract class EpochMillisDialect implements Dialect {
     public void releaseJob(final Connection connection, final String nodeId, final String id)
             throws SQLException {
         final var longId = longId(id);
-        try (var statement = connection.prepareStatement(releaseJob)) {
+        try (var statement = connection.prepareStatement(sqlReleaseJob())) {
             statement.setLong(1, longId);
             statement.setString(2, nodeId);
             ensureUpdate(statement, id);
@@ -204,7 +77,7 @@ abstract class EpochMillisDialect implements Dialect {
     @Override
     public void markSucceeded(final Connection connection, final String id) throws SQLException {
         final var longId = longId(id);
-        try (var statement = connection.prepareStatement(succeedJob)) {
+        try (var statement = connection.prepareStatement(sqlSucceedJob())) {
             statement.setLong(1, longId);
             ensureUpdate(statement, id);
         }
@@ -214,7 +87,7 @@ abstract class EpochMillisDialect implements Dialect {
     public void markFailed(final Connection connection, final String id, final String error)
             throws SQLException {
         final var longId = longId(id);
-        try (var statement = connection.prepareStatement(failJob)) {
+        try (var statement = connection.prepareStatement(sqlFailJob())) {
             statement.setString(1, error);
             statement.setLong(2, longId);
             ensureUpdate(statement, id);
@@ -230,7 +103,7 @@ abstract class EpochMillisDialect implements Dialect {
             final Duration retryDelay)
             throws SQLException {
         final var longId = longId(id);
-        try (var statement = connection.prepareStatement(rescheduleJob)) {
+        try (var statement = connection.prepareStatement(sqlRescheduleJob())) {
             statement.setLong(1, retryDelay.toMillis());
             statement.setString(2, error);
             statement.setLong(3, longId);
@@ -241,7 +114,7 @@ abstract class EpochMillisDialect implements Dialect {
 
     @Override
     public int requeueOrphanedJobs(final Connection connection) throws SQLException {
-        try (var statement = connection.prepareStatement(requeueOrphaned)) {
+        try (var statement = connection.prepareStatement(sqlRequeueOrphaned())) {
             statement.setString(1, ERROR_REQUEUED);
             statement.setString(2, ERROR_RETRIES_EXHAUSTED);
             return statement.executeUpdate();
@@ -250,12 +123,28 @@ abstract class EpochMillisDialect implements Dialect {
 
     @Override
     public void createSchema(final Connection connection) throws SQLException {
-        for (final var ddl : createSchema) {
+        for (final var ddl : sqlCreateSchema()) {
             try (var statement = connection.createStatement()) {
                 statement.execute(ddl);
             }
         }
     }
+
+    abstract List<String> sqlCreateSchema();
+
+    abstract String sqlNewJob();
+
+    abstract String sqlClaimDueJobs();
+
+    abstract String sqlReleaseJob();
+
+    abstract String sqlSucceedJob();
+
+    abstract String sqlFailJob();
+
+    abstract String sqlRescheduleJob();
+
+    abstract String sqlRequeueOrphaned();
 
     private static JdbcJob toJob(final ResultSet resultSet) throws SQLException {
         return new JdbcJob(
@@ -298,7 +187,7 @@ abstract class EpochMillisDialect implements Dialect {
     private static void ensureUpdate(final PreparedStatement statement, final String id)
             throws SQLException {
         if (statement.executeUpdate() == 0) {
-            throw new StorageException("job is already released or not found: " + id);
+            throw new StorageException("job is already processed or not found: " + id);
         }
     }
 

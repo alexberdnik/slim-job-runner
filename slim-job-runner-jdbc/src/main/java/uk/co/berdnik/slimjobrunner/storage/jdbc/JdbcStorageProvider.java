@@ -17,9 +17,6 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 /** JDBC-based storage provider. */
 public final class JdbcStorageProvider implements StorageProvider {
-    private static final System.Logger LOGGER =
-            System.getLogger(JdbcStorageProvider.class.getName());
-
     private static final Comparator<JdbcJob> DUE_ORDER =
             Comparator.comparing(
                             JdbcJob::scheduledAt, Comparator.nullsLast(Comparator.naturalOrder()))

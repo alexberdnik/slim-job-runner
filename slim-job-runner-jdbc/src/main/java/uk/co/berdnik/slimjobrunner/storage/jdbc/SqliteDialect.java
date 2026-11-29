@@ -2,46 +2,190 @@ package uk.co.berdnik.slimjobrunner.storage.jdbc;
 
 import java.util.List;
 
-/**
- * SQLite dialect, timestamps are stored as epoch milliseconds in {@code INTEGER} columns.
- *
- * <p>The claim needs no row lock clause: SQLite allows a single writer, so concurrent claims are
- * serialized by the database write lock (waiting up to the connection's busy timeout) and the later
- * claim reads a snapshot that already sees the earlier claim. That only holds while the claim is
- * the only statement in its transaction.
- */
+/** SQLite dialect, timestamps are stored as epoch milliseconds in {@code INTEGER} columns. */
 public class SqliteDialect extends EpochMillisDialect {
-    private static final String SQLITE_NOW = "CAST(unixepoch('now','subsec') * 1000 AS INTEGER)";
-    private static final String CREATE_TABLE =
-            """
-            CREATE TABLE IF NOT EXISTS %s (
-                id INTEGER PRIMARY KEY,
-                version INTEGER NOT NULL,
-                state TEXT NOT NULL,
-                type TEXT NOT NULL,
-                params TEXT NOT NULL,
-                max_retries INTEGER NOT NULL,
-                max_timeout_ms INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                scheduled_at INTEGER,
-                updated_at INTEGER NOT NULL,
-                claimed_at INTEGER,
-                claimed_by TEXT,
-                attempts INTEGER NOT NULL,
-                last_error TEXT
-            ) STRICT\
-            """;
+    private static final String NOW = "CAST(unixepoch('now','subsec') * 1000 AS INTEGER)";
+
+    private final List<String> sqlCreateSchema;
+    private final String sqlNewJob;
+    private final String sqlClaimDueJobs;
+    private final String sqlReleaseJob;
+    private final String sqlSucceedJob;
+    private final String sqlFailJob;
+    private final String sqlRescheduleJob;
+    private final String sqlRequeueOrphaned;
 
     public SqliteDialect(final String table) {
-        super(
-                table,
-                SQLITE_NOW,
+        this.sqlCreateSchema =
                 List.of(
-                        CREATE_TABLE.formatted(table),
+                        """
+                        CREATE TABLE IF NOT EXISTS %s (
+                            id INTEGER PRIMARY KEY,
+                            version INTEGER NOT NULL,
+                            state TEXT NOT NULL,
+                            type TEXT NOT NULL,
+                            params TEXT NOT NULL,
+                            max_retries INTEGER NOT NULL,
+                            max_timeout_ms INTEGER NOT NULL,
+                            created_at INTEGER NOT NULL,
+                            scheduled_at INTEGER,
+                            updated_at INTEGER NOT NULL,
+                            claimed_at INTEGER,
+                            claimed_by TEXT,
+                            attempts INTEGER NOT NULL,
+                            last_error TEXT
+                        ) STRICT\
+                        """
+                                .formatted(table),
                         "CREATE INDEX IF NOT EXISTS %1$s_due ON %1$s (state, scheduled_at)"
                                 .formatted(table),
                         "CREATE INDEX IF NOT EXISTS %1$s_claims ON %1$s (state, claimed_at)"
-                                .formatted(table)),
-                "");
+                                .formatted(table));
+        this.sqlNewJob =
+                """
+                INSERT INTO %s (
+                    version, state, type, params, max_retries,
+                    max_timeout_ms, created_at, scheduled_at, updated_at, attempts)
+                VALUES
+                    (1, 'SCHEDULED', ?, ?, ?, ?, %s, %s + ?, %s, 0)\
+                """
+                        .formatted(table, NOW, NOW, NOW);
+        this.sqlClaimDueJobs =
+                """
+                UPDATE %s
+                SET
+                    state = 'PROCESSING',
+                    claimed_at = %s,
+                    claimed_by = ?,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id IN (
+                    SELECT id
+                    FROM %s
+                    WHERE state = 'SCHEDULED'
+                      AND scheduled_at <= %s
+                    ORDER BY scheduled_at, created_at LIMIT ?)
+                RETURNING *\
+                """
+                        .formatted(table, NOW, NOW, table, NOW);
+        this.sqlReleaseJob =
+                """
+                UPDATE %s
+                SET
+                    state = 'SCHEDULED',
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                  AND state = 'PROCESSING'
+                      AND claimed_by = ?\
+                """
+                        .formatted(table, NOW);
+        this.sqlSucceedJob =
+                """
+                UPDATE %s
+                SET
+                    state = 'SUCCEEDED',
+                    attempts = attempts + 1,
+                    scheduled_at = NULL,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    last_error = NULL,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                  AND state IN ('SCHEDULED', 'PROCESSING')\
+                """
+                        .formatted(table, NOW);
+        this.sqlFailJob =
+                """
+                UPDATE %s
+                SET
+                    state = 'FAILED',
+                    attempts = attempts + 1,
+                    scheduled_at = NULL,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    last_error = ?,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                      AND state IN ('SCHEDULED', 'PROCESSING')\
+                """
+                        .formatted(table, NOW);
+        this.sqlRescheduleJob =
+                """
+                UPDATE %s
+                SET
+                    state = 'SCHEDULED',
+                    scheduled_at = %s + ?,
+                    attempts = attempts + 1,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    last_error = ?,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE id = ?
+                  AND state = 'PROCESSING'
+                  AND claimed_by = ?\
+                """
+                        .formatted(table, NOW, NOW);
+        this.sqlRequeueOrphaned =
+                """
+                UPDATE %s
+                SET
+                    state = CASE WHEN attempts < max_retries THEN 'SCHEDULED' ELSE 'FAILED' END,
+                    scheduled_at = CASE WHEN attempts < max_retries THEN %s ELSE NULL END,
+                    last_error = CASE WHEN attempts < max_retries THEN ? ELSE ? END,
+                    attempts = attempts + 1,
+                    claimed_at = NULL,
+                    claimed_by = NULL,
+                    updated_at = %s,
+                    version = version + 1
+                WHERE state = 'PROCESSING'
+                  AND claimed_at + max_timeout_ms <= %s\
+                """
+                        .formatted(table, NOW, NOW, NOW);
+    }
+
+    @Override
+    List<String> sqlCreateSchema() {
+        return sqlCreateSchema;
+    }
+
+    @Override
+    String sqlNewJob() {
+        return sqlNewJob;
+    }
+
+    @Override
+    String sqlClaimDueJobs() {
+        return sqlClaimDueJobs;
+    }
+
+    @Override
+    String sqlReleaseJob() {
+        return sqlReleaseJob;
+    }
+
+    @Override
+    String sqlSucceedJob() {
+        return sqlSucceedJob;
+    }
+
+    @Override
+    String sqlFailJob() {
+        return sqlFailJob;
+    }
+
+    @Override
+    String sqlRescheduleJob() {
+        return sqlRescheduleJob;
+    }
+
+    @Override
+    String sqlRequeueOrphaned() {
+        return sqlRequeueOrphaned;
     }
 }
