@@ -142,6 +142,16 @@ public abstract class StorageProviderContractTest {
         assertEquals("$$NOW", claimed.getFirst().details().type());
     }
 
+    @Test
+    void newJobRoundTripsMaxTimeoutBeyondIntegerMillis() {
+        final var maxTimeout = Duration.ofDays(30);
+        final var id = storage().newJob(Duration.ZERO, details(), new JobOptions(10, maxTimeout));
+        final var claimed = storage().fetchDueAndClaim(CLAIM_LIMIT);
+
+        assertEquals(List.of(id), ids(claimed));
+        assertEquals(maxTimeout, claimed.getFirst().options().maxTimeout());
+    }
+
     // ------------------------------------------------------------------ params
 
     @Test

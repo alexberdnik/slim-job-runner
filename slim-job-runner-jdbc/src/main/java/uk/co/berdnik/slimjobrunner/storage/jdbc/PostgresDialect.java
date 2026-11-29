@@ -26,7 +26,7 @@ public class PostgresDialect extends EpochMillisDialect {
                             type TEXT NOT NULL,
                             params TEXT NOT NULL,
                             max_retries INTEGER NOT NULL,
-                            max_timeout_ms INTEGER NOT NULL,
+                            max_timeout_ms BIGINT NOT NULL,
                             created_at BIGINT NOT NULL,
                             scheduled_at BIGINT,
                             updated_at BIGINT NOT NULL,
