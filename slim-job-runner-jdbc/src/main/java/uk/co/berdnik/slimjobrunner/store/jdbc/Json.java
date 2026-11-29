@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.storage.jdbc;
+package uk.co.berdnik.slimjobrunner.store.jdbc;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

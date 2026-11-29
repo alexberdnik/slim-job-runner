@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.storage.jdbc;
+package uk.co.berdnik.slimjobrunner.store.jdbc;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,12 +37,15 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
         dataSource.setBusyTimeout(10_000);
         JdbcSqliteStorageProviderTest.dataSource = dataSource;
         inspector = new JdbcStorageInspector(dataSource, TABLE);
-        new JdbcStorageProvider(NODE_ID, dataSource, new SqliteDialect(TABLE));
+        new JdbcStorageProvider(NODE_ID, dataSource, new SqliteDialect(TABLE)).init();
     }
 
     @Override
     protected StorageProvider createProvider(final String nodeId) {
-        return new JdbcStorageProvider(nodeId, dataSource(), new SqliteDialect(TABLE));
+        final var provider =
+                new JdbcStorageProvider(nodeId, dataSource(), new SqliteDialect(TABLE));
+        provider.init();
+        return provider;
     }
 
     @Override

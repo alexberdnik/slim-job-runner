@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.storage.jdbc;
+package uk.co.berdnik.slimjobrunner.store.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -41,7 +41,7 @@ final class JdbcPostgresStorageProviderTest extends StorageProviderContractTest 
         final var dataSource = postgres.getPostgresDatabase();
         JdbcPostgresStorageProviderTest.dataSource = dataSource;
         inspector = new JdbcStorageInspector(dataSource, TABLE);
-        new JdbcStorageProvider(NODE_ID, dataSource, new PostgresDialect(TABLE));
+        new JdbcStorageProvider(NODE_ID, dataSource, new PostgresDialect(TABLE)).init();
     }
 
     @AfterAll
@@ -53,7 +53,10 @@ final class JdbcPostgresStorageProviderTest extends StorageProviderContractTest 
 
     @Override
     protected StorageProvider createProvider(final String nodeId) {
-        return new JdbcStorageProvider(nodeId, dataSource(), new PostgresDialect(TABLE));
+        final var provider =
+                new JdbcStorageProvider(nodeId, dataSource(), new PostgresDialect(TABLE));
+        provider.init();
+        return provider;
     }
 
     /**

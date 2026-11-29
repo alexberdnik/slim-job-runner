@@ -6,5 +6,5 @@ module uk.co.berdnik.slimjobrunner.store.jdbc {
     requires transitive uk.co.berdnik.slimjobrunner.core;
     requires transitive java.sql;
 
-    exports uk.co.berdnik.slimjobrunner.storage.jdbc;
+    exports uk.co.berdnik.slimjobrunner.store.jdbc;
 }

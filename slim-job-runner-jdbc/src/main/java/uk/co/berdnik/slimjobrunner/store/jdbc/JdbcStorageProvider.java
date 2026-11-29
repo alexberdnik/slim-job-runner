@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.storage.jdbc;
+package uk.co.berdnik.slimjobrunner.store.jdbc;
 
 import static java.util.Objects.requireNonNull;
 
@@ -31,7 +31,15 @@ public final class JdbcStorageProvider implements StorageProvider {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.dataSource = requireNonNull(dataSource, "dataSource");
         this.dialect = requireNonNull(dialect, "dialect");
-        createSchema();
+    }
+
+    /** Creates the schema. Call it once before using the provider. */
+    public void init() {
+        try (var connection = dataSource.getConnection()) {
+            dialect.createSchema(connection);
+        } catch (final SQLException e) {
+            throw new StorageException(e);
+        }
     }
 
     @Override
@@ -107,14 +115,6 @@ public final class JdbcStorageProvider implements StorageProvider {
                 }
                 throw e;
             }
-        } catch (final SQLException e) {
-            throw new StorageException(e);
-        }
-    }
-
-    private void createSchema() {
-        try (var connection = dataSource.getConnection()) {
-            dialect.createSchema(connection);
         } catch (final SQLException e) {
             throw new StorageException(e);
         }

@@ -1,10 +1,10 @@
-package uk.co.berdnik.slimjobrunner.storage.jdbc;
+package uk.co.berdnik.slimjobrunner.store.jdbc;
 
 import java.util.List;
 
-/** PostgreSQL dialect, timestamps are stored as epoch milliseconds in {@code BIGINT} columns. */
-public class PostgresDialect extends EpochMillisDialect {
-    private static final String NOW = "(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT";
+/** SQLite dialect, timestamps are stored as epoch milliseconds in {@code INTEGER} columns. */
+public class SqliteDialect extends EpochMillisDialect {
+    private static final String NOW = "CAST(unixepoch('now','subsec') * 1000 AS INTEGER)";
 
     private final List<String> sqlCreateSchema;
     private final String sqlNewJob;
@@ -15,27 +15,27 @@ public class PostgresDialect extends EpochMillisDialect {
     private final String sqlRescheduleJob;
     private final String sqlRequeueOrphaned;
 
-    public PostgresDialect(final String table) {
+    public SqliteDialect(final String table) {
         this.sqlCreateSchema =
                 List.of(
                         """
                         CREATE TABLE IF NOT EXISTS %s (
-                            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                            id INTEGER PRIMARY KEY,
                             version INTEGER NOT NULL,
                             state TEXT NOT NULL,
                             type TEXT NOT NULL,
                             params TEXT NOT NULL,
                             max_retries INTEGER NOT NULL,
-                            max_timeout_ms BIGINT NOT NULL,
-                            created_at BIGINT NOT NULL,
-                            scheduled_at BIGINT,
-                            updated_at BIGINT NOT NULL,
-                            claimed_at BIGINT,
-                            claimed_until BIGINT,
+                            max_timeout_ms INTEGER NOT NULL,
+                            created_at INTEGER NOT NULL,
+                            scheduled_at INTEGER,
+                            updated_at INTEGER NOT NULL,
+                            claimed_at INTEGER,
+                            claimed_until INTEGER,
                             claimed_by TEXT,
                             attempts INTEGER NOT NULL,
                             last_error TEXT
-                        )\
+                        ) STRICT\
                         """
                                 .formatted(table),
                         "CREATE INDEX IF NOT EXISTS %1$s_due ON %1$s (state, scheduled_at)"
@@ -66,7 +66,7 @@ public class PostgresDialect extends EpochMillisDialect {
                     FROM %s
                     WHERE state = 'SCHEDULED'
                       AND scheduled_at <= %s
-                    ORDER BY scheduled_at, created_at LIMIT ? FOR NO KEY UPDATE SKIP LOCKED)
+                    ORDER BY scheduled_at, created_at LIMIT ?)
                 RETURNING *\
                 """
                         .formatted(table, NOW, NOW, NOW, table, NOW);
