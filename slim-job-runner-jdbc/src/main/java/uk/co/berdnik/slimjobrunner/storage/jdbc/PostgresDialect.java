@@ -31,6 +31,7 @@ public class PostgresDialect extends EpochMillisDialect {
                             scheduled_at BIGINT,
                             updated_at BIGINT NOT NULL,
                             claimed_at BIGINT,
+                            claimed_until BIGINT,
                             claimed_by TEXT,
                             attempts INTEGER NOT NULL,
                             last_error TEXT
@@ -39,7 +40,7 @@ public class PostgresDialect extends EpochMillisDialect {
                                 .formatted(table),
                         "CREATE INDEX IF NOT EXISTS %1$s_due ON %1$s (state, scheduled_at)"
                                 .formatted(table),
-                        "CREATE INDEX IF NOT EXISTS %1$s_claims ON %1$s (state, claimed_at)"
+                        "CREATE INDEX IF NOT EXISTS %1$s_claims ON %1$s (state, claimed_until)"
                                 .formatted(table));
         this.sqlNewJob =
                 """
@@ -56,6 +57,7 @@ public class PostgresDialect extends EpochMillisDialect {
                 SET
                     state = 'PROCESSING',
                     claimed_at = %s,
+                    claimed_until = %s + max_timeout_ms,
                     claimed_by = ?,
                     updated_at = %s,
                     version = version + 1
@@ -67,13 +69,14 @@ public class PostgresDialect extends EpochMillisDialect {
                     ORDER BY scheduled_at, created_at LIMIT ? FOR NO KEY UPDATE SKIP LOCKED)
                 RETURNING *\
                 """
-                        .formatted(table, NOW, NOW, table, NOW);
+                        .formatted(table, NOW, NOW, NOW, table, NOW);
         this.sqlReleaseJob =
                 """
                 UPDATE %s
                 SET
                     state = 'SCHEDULED',
                     claimed_at = NULL,
+                    claimed_until = NULL,
                     claimed_by = NULL,
                     updated_at = %s,
                     version = version + 1
@@ -90,6 +93,7 @@ public class PostgresDialect extends EpochMillisDialect {
                     attempts = attempts + 1,
                     scheduled_at = NULL,
                     claimed_at = NULL,
+                    claimed_until = NULL,
                     claimed_by = NULL,
                     last_error = NULL,
                     updated_at = %s,
@@ -106,6 +110,7 @@ public class PostgresDialect extends EpochMillisDialect {
                     attempts = attempts + 1,
                     scheduled_at = NULL,
                     claimed_at = NULL,
+                    claimed_until = NULL,
                     claimed_by = NULL,
                     last_error = ?,
                     updated_at = %s,
@@ -122,6 +127,7 @@ public class PostgresDialect extends EpochMillisDialect {
                     scheduled_at = %s + ?,
                     attempts = attempts + 1,
                     claimed_at = NULL,
+                    claimed_until = NULL,
                     claimed_by = NULL,
                     last_error = ?,
                     updated_at = %s,
@@ -140,11 +146,12 @@ public class PostgresDialect extends EpochMillisDialect {
                     last_error = CASE WHEN attempts < max_retries THEN ? ELSE ? END,
                     attempts = attempts + 1,
                     claimed_at = NULL,
+                    claimed_until = NULL,
                     claimed_by = NULL,
                     updated_at = %s,
                     version = version + 1
                 WHERE state = 'PROCESSING'
-                  AND claimed_at + max_timeout_ms <= %s\
+                  AND claimed_until <= %s\
                 """
                         .formatted(table, NOW, NOW, NOW);
     }

@@ -26,10 +26,13 @@ final class JdbcStorageInspector implements StorageInspector {
     @Override
     public void ageClaim(final String id, final Duration age) {
         execute(
-                "UPDATE %s SET claimed_at = claimed_at - ? WHERE id = ?".formatted(table),
+                "UPDATE %s SET claimed_at = claimed_at - ?, claimed_until = claimed_until - ?"
+                                .formatted(table)
+                        + " WHERE id = ?",
                 statement -> {
                     statement.setLong(1, age.toMillis());
-                    statement.setLong(2, Long.parseLong(id));
+                    statement.setLong(2, age.toMillis());
+                    statement.setLong(3, Long.parseLong(id));
                 });
     }
 

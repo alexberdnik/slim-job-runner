@@ -16,6 +16,7 @@ public record JdbcJob(
         @Nullable Instant scheduledAt,
         Instant updatedAt,
         @Nullable Instant claimedAt,
+        @Nullable Instant claimedUntil,
         @Nullable String claimedBy,
         int attempts,
         @Nullable String lastError)

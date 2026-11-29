@@ -159,6 +159,7 @@ abstract class EpochMillisDialect implements Dialect {
                 instant(resultSet, "scheduled_at"),
                 Instant.ofEpochMilli(resultSet.getLong("updated_at")),
                 instant(resultSet, "claimed_at"),
+                instant(resultSet, "claimed_until"),
                 resultSet.getString("claimed_by"),
                 resultSet.getInt("attempts"),
                 resultSet.getString("last_error"));
