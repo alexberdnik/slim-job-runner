@@ -35,7 +35,8 @@ final class JdbcStorageProviderTest {
         when(dataSource.getConnection()).thenThrow(new SQLException("gone"));
 
         final var provider = new JdbcStorageProvider("node", dataSource, Dialect.sqlite("jobs"));
-        final var exception = assertThrows(StorageException.class, () -> provider.release("1"));
+        final var exception =
+                assertThrows(StorageException.class, () -> provider.markSucceeded("1"));
 
         assertInstanceOf(SQLException.class, requireNonNull(exception.getCause()));
     }
@@ -51,7 +52,8 @@ final class JdbcStorageProviderTest {
         doThrow(new SQLException("rollback failed")).when(connection).rollback();
 
         final var provider = new JdbcStorageProvider("node", dataSource, Dialect.sqlite("jobs"));
-        final var exception = assertThrows(StorageException.class, () -> provider.release("1"));
+        final var exception =
+                assertThrows(StorageException.class, () -> provider.markSucceeded("1"));
 
         assertEquals(1, exception.getSuppressed().length);
         assertInstanceOf(SQLException.class, exception.getSuppressed()[0]);

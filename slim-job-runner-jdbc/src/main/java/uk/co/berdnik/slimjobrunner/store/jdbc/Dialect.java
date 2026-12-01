@@ -27,8 +27,6 @@ public interface Dialect {
     List<JdbcJob> fetchDueAndClaim(Connection connection, String nodeId, int limit)
             throws SQLException;
 
-    void releaseJob(Connection connection, String nodeId, String id) throws SQLException;
-
     void markSucceeded(Connection connection, String id) throws SQLException;
 
     void markFailed(Connection connection, String id, String error) throws SQLException;

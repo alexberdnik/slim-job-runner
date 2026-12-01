@@ -19,13 +19,6 @@ public interface StorageProvider {
     List<Job> fetchDueAndClaim(int limit);
 
     /**
-     * Release the job because job runner didn't have a capacity to run it.
-     *
-     * @param id job id.
-     */
-    void release(String id);
-
-    /**
      * Successfully complete the job. Storage may complete the job even if its lease expired, and it
      * is currently processed by another node. Increments attempts counter.
      *

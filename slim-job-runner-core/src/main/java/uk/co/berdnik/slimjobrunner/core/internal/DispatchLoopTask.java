@@ -84,8 +84,8 @@ final class DispatchLoopTask implements Runnable {
                     });
                     submitted++;
                 } catch (final RejectedExecutionException e) {
-                    LOGGER.log(Level.WARNING, "dispatch: job rejected {0}", job.id());
-                    release(job);
+                    // the job keeps its claim and is requeued once the claim expires
+                    LOGGER.log(Level.WARNING, "dispatch: job {0} rejected by executor", job.id());
                 }
             }
         } finally {
@@ -93,14 +93,6 @@ final class DispatchLoopTask implements Runnable {
         }
         LOGGER.log(Level.DEBUG, "dispatch: {0} submitted", submitted);
         return submitted;
-    }
-
-    private void release(final Job job) {
-        try {
-            storage.release(job.id());
-        } catch (final RuntimeException e) {
-            LOGGER.log(Level.ERROR, "release: storage failure", e);
-        }
     }
 
     private List<Job> fetchDueAndClaim(final int maxJobsToSchedule) {

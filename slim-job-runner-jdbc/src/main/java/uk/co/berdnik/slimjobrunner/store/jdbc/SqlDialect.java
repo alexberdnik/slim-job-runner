@@ -38,7 +38,6 @@ class SqlDialect implements Dialect {
      * @param createSchema DDL statements, no parameters; must not fail if the schema exists.
      * @param newJob type, params, max retries, max timeout ms, delay ms; generates the id key.
      * @param claimDueJobs node id, limit; returns the claimed rows.
-     * @param release id, node id.
      * @param succeed id.
      * @param fail error, id.
      * @param reschedule delay ms, error, id, node id.
@@ -48,7 +47,6 @@ class SqlDialect implements Dialect {
             List<String> createSchema,
             String newJob,
             String claimDueJobs,
-            String release,
             String succeed,
             String fail,
             String reschedule,
@@ -153,16 +151,6 @@ class SqlDialect implements Dialect {
                 """
                 UPDATE %1$s
                 SET
-                    state = 'SCHEDULED',
-                %2$s
-                WHERE id = ?
-                  AND state = 'PROCESSING'
-                  AND claimed_by = ?\
-                """
-                        .formatted(table, unclaim),
-                """
-                UPDATE %1$s
-                SET
                     state = 'SUCCEEDED',
                     attempts = attempts + 1,
                     scheduled_at = NULL,
@@ -246,17 +234,6 @@ class SqlDialect implements Dialect {
                 }
             }
             return jobs;
-        }
-    }
-
-    @Override
-    public void releaseJob(final Connection connection, final String nodeId, final String id)
-            throws SQLException {
-        final var longId = longId(id);
-        try (var statement = connection.prepareStatement(sql.release())) {
-            statement.setLong(1, longId);
-            statement.setString(2, nodeId);
-            ensureUpdate(statement, id);
         }
     }
 

@@ -6,8 +6,9 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Aggregates;
 import com.mongodb.client.model.Field;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.Indexes;
-import com.mongodb.client.model.Projections;
+import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.UpdateOptions;
 import java.time.Duration;
@@ -55,7 +56,7 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  *     </tr>
  *     <tr>
  *       <th scope="row">
- *         {@code claimed_until}, {@code claimed_by}, {@code claim_id}
+ *         {@code claimed_until}, {@code claimed_by}
  *       </th>
  *       <td>absent</td>
  *       <td>present</td>
@@ -96,13 +97,8 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
  * max_timeout_ms} and compared with the server clock whenever orphaned jobs are searched for. The
  * deadline is cleared when the claim ends.
  *
- * <p>Claiming a batch costs three roundtrips: one {@code find} of the oldest due candidates, one
- * {@code updateMany} that claims them, and one {@code find} that reads back the documents this call
- * won. The alternative, a {@code findOneAndUpdate} per job, costs one roundtrip per claimed job.
- *
- * <p>Each claim stamps a fresh {@code claim_id}. The read-back filters on it, so concurrent calls
- * claiming for the same node each read back exactly their own documents, even when they race for
- * the same candidates.
+ * <p>Jobs are claimed one {@code findOneAndUpdate} at a time, so claiming a batch costs one
+ * roundtrip per claimed job.
  */
 public final class MongoStorageProvider implements StorageProvider {
     private static final String F_ID = "_id";
@@ -116,7 +112,6 @@ public final class MongoStorageProvider implements StorageProvider {
     private static final String F_UPDATED_AT = "updated_at";
     private static final String F_CLAIMED_UNTIL = "claimed_until";
     private static final String F_CLAIMED_BY = "claimed_by";
-    private static final String F_CLAIM_ID = "claim_id";
     private static final String F_ATTEMPTS = "attempts";
     private static final String F_LAST_ERROR = "last_error";
     private static final String NOW_REF = "$$NOW";
@@ -163,25 +158,8 @@ public final class MongoStorageProvider implements StorageProvider {
             return List.of();
         }
 
-        final var candidatesFilter =
+        final Bson dueFilter =
                 Filters.and(
-                        Filters.eq(F_STATE, State.SCHEDULED.name()),
-                        expr("$lte", ref(F_SCHEDULED_AT), NOW_REF));
-        final var candidates =
-                jobs.find(candidatesFilter)
-                        .sort(Sorts.ascending(F_SCHEDULED_AT))
-                        .limit(limit)
-                        .projection(Projections.include(F_ID))
-                        .map(it -> it.getObjectId(F_ID))
-                        .into(new ArrayList<>());
-        if (candidates.isEmpty()) {
-            return List.of();
-        }
-
-        final var claimId = new ObjectId();
-        final Bson claimFilter =
-                Filters.and(
-                        Filters.in(F_ID, candidates),
                         Filters.eq(F_STATE, State.SCHEDULED.name()),
                         expr("$lte", ref(F_SCHEDULED_AT), NOW_REF));
         final var claimUpdate =
@@ -190,40 +168,21 @@ public final class MongoStorageProvider implements StorageProvider {
                                 field(F_STATE, State.PROCESSING.name()),
                                 field(F_UPDATED_AT, NOW_REF),
                                 field(F_CLAIMED_UNTIL, op("$add", NOW_REF, ref(F_MAX_TIMEOUT_MS))),
-                                field(F_CLAIMED_BY, nodeId),
-                                field(F_CLAIM_ID, claimId)),
+                                field(F_CLAIMED_BY, nodeId)),
                         Aggregates.unset(F_LAST_ERROR));
-        final var claimed = jobs.updateMany(claimFilter, claimUpdate);
-        if (claimed.getModifiedCount() == 0) {
-            return List.of();
+        final var options =
+                new FindOneAndUpdateOptions()
+                        .sort(Sorts.ascending(F_SCHEDULED_AT))
+                        .returnDocument(ReturnDocument.AFTER);
+        final var claimed = new ArrayList<Job>();
+        while (claimed.size() < limit) {
+            final var job = jobs.findOneAndUpdate(dueFilter, claimUpdate, options);
+            if (job == null) {
+                break;
+            }
+            claimed.add(new MongoJob(job));
         }
-
-        final Bson claimedFilter =
-                Filters.and(
-                        Filters.eq(F_STATE, State.PROCESSING.name()),
-                        Filters.eq(F_CLAIMED_BY, nodeId),
-                        Filters.eq(F_CLAIM_ID, claimId),
-                        Filters.in(F_ID, candidates));
-        return jobs.find(claimedFilter)
-                .sort(Sorts.ascending(F_SCHEDULED_AT))
-                .map(MongoJob::new)
-                .into(new ArrayList<>(candidates.size()));
-    }
-
-    @Override
-    public void release(final String id) {
-        final var updated =
-                jobs.updateOne(
-                        Filters.and(
-                                byId(id),
-                                Filters.eq(F_STATE, State.PROCESSING.name()),
-                                Filters.eq(F_CLAIMED_BY, nodeId)),
-                        List.of(
-                                Aggregates.set(
-                                        field(F_STATE, State.SCHEDULED.name()),
-                                        field(F_UPDATED_AT, NOW_REF)),
-                                Aggregates.unset(F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)));
-        requireUpdate(updated.getMatchedCount(), "job is already released or not found: " + id);
+        return claimed;
     }
 
     @Override
@@ -243,7 +202,6 @@ public final class MongoStorageProvider implements StorageProvider {
                                         F_SCHEDULED_AT,
                                         F_CLAIMED_UNTIL,
                                         F_CLAIMED_BY,
-                                        F_CLAIM_ID,
                                         F_LAST_ERROR)));
         requireUpdate(updated.getMatchedCount(), "job is already completed or not found: " + id);
     }
@@ -262,11 +220,7 @@ public final class MongoStorageProvider implements StorageProvider {
                                         field(F_UPDATED_AT, NOW_REF),
                                         inc(F_ATTEMPTS),
                                         field(F_LAST_ERROR, literal(error))),
-                                Aggregates.unset(
-                                        F_SCHEDULED_AT,
-                                        F_CLAIMED_UNTIL,
-                                        F_CLAIMED_BY,
-                                        F_CLAIM_ID)));
+                                Aggregates.unset(F_SCHEDULED_AT, F_CLAIMED_UNTIL, F_CLAIMED_BY)));
         requireUpdate(updated.getMatchedCount(), "job is already completed or not found: " + id);
     }
 
@@ -291,7 +245,7 @@ public final class MongoStorageProvider implements StorageProvider {
                                                 op("$add", NOW_REF, retryDelayMillis)),
                                         inc(F_ATTEMPTS),
                                         field(F_LAST_ERROR, literal(error))),
-                                Aggregates.unset(F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)));
+                                Aggregates.unset(F_CLAIMED_UNTIL, F_CLAIMED_BY)));
         requireUpdate(updated.getMatchedCount(), "job is already rescheduled or not found: " + id);
     }
 
@@ -315,8 +269,7 @@ public final class MongoStorageProvider implements StorageProvider {
                                                 Aggregates.unset(
                                                         F_SCHEDULED_AT,
                                                         F_CLAIMED_UNTIL,
-                                                        F_CLAIMED_BY,
-                                                        F_CLAIM_ID)))
+                                                        F_CLAIMED_BY)))
                                 .getModifiedCount();
 
         final var requeuedCount =
@@ -335,8 +288,7 @@ public final class MongoStorageProvider implements StorageProvider {
                                                         field(
                                                                 F_LAST_ERROR,
                                                                 literal(ERROR_REQUEUED))),
-                                                Aggregates.unset(
-                                                        F_CLAIMED_UNTIL, F_CLAIMED_BY, F_CLAIM_ID)))
+                                                Aggregates.unset(F_CLAIMED_UNTIL, F_CLAIMED_BY)))
                                 .getModifiedCount();
         return failedCount + requeuedCount;
     }

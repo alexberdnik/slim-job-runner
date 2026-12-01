@@ -12,6 +12,7 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -95,7 +96,7 @@ final class DispatchLoopTaskTest {
     }
 
     @Test
-    void releasesJobWhenExecutorRejectsIt() {
+    void leavesRejectedJobClaimed() {
         final Executor rejectingExecutor =
                 command -> {
                     throw new RejectedExecutionException();
@@ -111,7 +112,8 @@ final class DispatchLoopTaskTest {
         final int submitted = task.dispatch();
 
         assertEquals(0, submitted);
-        verify(storage).release(job.id());
+        verify(storage).fetchDueAndClaim(2);
+        verifyNoMoreInteractions(storage);
         assertEquals(2, slots.availablePermits());
     }
 
@@ -149,24 +151,6 @@ final class DispatchLoopTaskTest {
         assertEquals(0, task.dispatch());
 
         verifyNoInteractions(storage);
-    }
-
-    @Test
-    void ignoresReleaseFailureWhenExecutorRejects() {
-        final Executor rejectingExecutor =
-                command -> {
-                    throw new RejectedExecutionException("full");
-                };
-        final var localSlots = new Semaphore(2);
-        final var task =
-                new DispatchLoopTask(
-                        rejectingExecutor, storage, jobProcessor, jobAdded, localSlots, 0, 0);
-        final var job = job("1");
-        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
-        doThrow(new RuntimeException("release failed")).when(storage).release("1");
-
-        assertEquals(0, task.dispatch());
-        assertEquals(2, localSlots.availablePermits());
     }
 
     @Test

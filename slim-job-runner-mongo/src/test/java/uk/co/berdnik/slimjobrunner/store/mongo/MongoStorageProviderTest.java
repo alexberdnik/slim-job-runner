@@ -48,7 +48,7 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     private static final String CREATED_AT = "created_at";
     private static final String SCHEDULED_AT = "scheduled_at";
     private static final String CLAIMED_UNTIL = "claimed_until";
-    private static final String CLAIM_ID = "claim_id";
+    private static final String CLAIMED_BY = "claimed_by";
     private static final String ATTEMPTS = "attempts";
     private static final String LAST_ERROR = "last_error";
 
@@ -152,21 +152,19 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
 
     @Test
     void claimMetadataIsPresentOnlyWhileProcessing() {
-        final var released = newJob(Duration.ZERO);
         final var succeeded = newJob(Duration.ZERO);
         final var failed = newJob(Duration.ZERO);
         final var rescheduled = newJob(Duration.ZERO);
         final var requeued = newJob(Duration.ZERO);
         storage().fetchDueAndClaim(10);
 
-        final var claimed = List.of(released, succeeded, failed, rescheduled, requeued);
+        final var claimed = List.of(succeeded, failed, rescheduled, requeued);
         for (final var id : claimed) {
             final var stored = rawJob(id);
-            assertInstanceOf(ObjectId.class, stored.get(CLAIM_ID), "claim id is stamped");
+            assertEquals(NODE_ID, stored.getString(CLAIMED_BY), "claim owner is stamped");
             assertNotNull(stored.getDate(CLAIMED_UNTIL), "claim deadline is stamped");
         }
 
-        storage().release(released);
         storage().markSucceeded(succeeded);
         storage().markFailed(failed, "failure");
         storage().markRescheduled(rescheduled, "retry", Duration.ofMinutes(1));
@@ -175,14 +173,14 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
 
         for (final var id : claimed) {
             final var stored = rawJob(id);
-            assertFalse(stored.containsKey(CLAIM_ID), "claim id is cleared: " + id);
+            assertFalse(stored.containsKey(CLAIMED_BY), "claim owner is cleared: " + id);
             assertFalse(stored.containsKey(CLAIMED_UNTIL), "claim deadline is cleared: " + id);
         }
     }
 
     @Test
     void malformedIdIsReportedAsNotFound() {
-        assertThrows(StorageException.class, () -> storage().release("not-an-object-id"));
+        assertThrows(StorageException.class, () -> storage().markSucceeded("not-an-object-id"));
     }
 
     @Test

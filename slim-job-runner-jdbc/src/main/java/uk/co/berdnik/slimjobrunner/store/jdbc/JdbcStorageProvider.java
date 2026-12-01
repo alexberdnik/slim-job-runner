@@ -5,8 +5,6 @@ import static java.util.Objects.requireNonNull;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import javax.sql.DataSource;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
@@ -17,11 +15,6 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 /** JDBC-based storage provider. */
 public final class JdbcStorageProvider implements StorageProvider {
-    private static final Comparator<JdbcJob> DUE_ORDER =
-            Comparator.comparing(
-                            JdbcJob::scheduledAt, Comparator.nullsLast(Comparator.naturalOrder()))
-                    .thenComparing(JdbcJob::createdAt);
-
     private final String nodeId;
     private final DataSource dataSource;
     private final Dialect dialect;
@@ -52,20 +45,8 @@ public final class JdbcStorageProvider implements StorageProvider {
         if (limit <= 0) {
             return List.of();
         }
-        return execute(connection -> {
-            final var claimed =
-                    new ArrayList<>(dialect.fetchDueAndClaim(connection, nodeId, limit));
-            claimed.sort(DUE_ORDER);
-            return List.copyOf(claimed);
-        });
-    }
-
-    @Override
-    public void release(final String id) {
-        execute(connection -> {
-            dialect.releaseJob(connection, nodeId, id);
-            return 0;
-        });
+        return execute(
+                connection -> List.copyOf(dialect.fetchDueAndClaim(connection, nodeId, limit)));
     }
 
     @Override

@@ -55,7 +55,7 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
 
     @Test
     void rejectsMalformedJobId() {
-        assertThrows(StorageException.class, () -> storage().release("not-a-number"));
+        assertThrows(StorageException.class, () -> storage().markSucceeded("not-a-number"));
     }
 
     @Test

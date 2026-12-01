@@ -87,30 +87,6 @@ public final class InMemoryStorageProvider implements StorageProvider {
     }
 
     @Override
-    public void release(final String id) {
-        final var job = storedJob(id);
-        if (job.state() != InMemoryJob.JobState.PROCESSING || !nodeId.equals(job.claimedBy())) {
-            throw new StorageException("job is already released or not found: " + id);
-        }
-        final var now = clock.instant();
-        jobs.replace(
-                id,
-                job,
-                new InMemoryJob(
-                        job.id(),
-                        InMemoryJob.JobState.SCHEDULED,
-                        job.details(),
-                        job.options(),
-                        job.createdAt(),
-                        job.scheduledAt(),
-                        now,
-                        null,
-                        null,
-                        job.attempts(),
-                        null));
-    }
-
-    @Override
     public void markSucceeded(final String id) {
         complete(id);
     }
