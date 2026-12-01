@@ -6,11 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
@@ -37,7 +35,8 @@ class SqlDialect implements Dialect {
      *
      * @param createSchema DDL statements, no parameters; must not fail if the schema exists.
      * @param newJob type, params, max retries, max timeout ms, delay ms; generates the id key.
-     * @param claimDueJobs node id, limit; returns the claimed rows.
+     * @param claimDueJobs node id, limit; returns {@code id, type, params, max_retries,
+     *     max_timeout_ms, attempts} of the claimed rows.
      * @param succeed id.
      * @param fail error, id.
      * @param reschedule delay ms, error, id, node id.
@@ -145,7 +144,7 @@ class SqlDialect implements Dialect {
                     WHERE state = 'SCHEDULED'
                       AND scheduled_at <= %2$s
                     ORDER BY scheduled_at, created_at LIMIT ?%3$s)
-                RETURNING *\
+                RETURNING id, type, params, max_retries, max_timeout_ms, attempts\
                 """
                         .formatted(table, now, lockClause),
                 """
@@ -296,24 +295,11 @@ class SqlDialect implements Dialect {
     private static JdbcJob toJob(final ResultSet resultSet) throws SQLException {
         return new JdbcJob(
                 String.valueOf(resultSet.getLong("id")),
-                JdbcJob.State.valueOf(resultSet.getString("state")),
                 new JobDetails(resultSet.getString("type"), params(resultSet.getString("params"))),
                 new JobOptions(
                         resultSet.getInt("max_retries"),
                         Duration.ofMillis(resultSet.getLong("max_timeout_ms"))),
-                Instant.ofEpochMilli(resultSet.getLong("created_at")),
-                instant(resultSet, "scheduled_at"),
-                Instant.ofEpochMilli(resultSet.getLong("updated_at")),
-                instant(resultSet, "claimed_until"),
-                resultSet.getString("claimed_by"),
-                resultSet.getInt("attempts"),
-                resultSet.getString("last_error"));
-    }
-
-    private static @Nullable Instant instant(final ResultSet resultSet, final String column)
-            throws SQLException {
-        final var millis = resultSet.getLong(column);
-        return resultSet.wasNull() ? null : Instant.ofEpochMilli(millis);
+                resultSet.getInt("attempts"));
     }
 
     @SuppressWarnings("unchecked")

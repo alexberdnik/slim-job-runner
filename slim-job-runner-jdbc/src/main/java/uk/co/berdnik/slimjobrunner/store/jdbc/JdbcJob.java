@@ -1,29 +1,9 @@
 package uk.co.berdnik.slimjobrunner.store.jdbc;
 
-import java.time.Instant;
-import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 
-public record JdbcJob(
-        String id,
-        State state,
-        JobDetails details,
-        JobOptions options,
-        Instant createdAt,
-        @Nullable Instant scheduledAt,
-        Instant updatedAt,
-        @Nullable Instant claimedUntil,
-        @Nullable String claimedBy,
-        int attempts,
-        @Nullable String lastError)
-        implements Job {
-
-    public enum State {
-        SCHEDULED,
-        PROCESSING,
-        SUCCEEDED,
-        FAILED
-    }
-}
+/** A job claimed by a {@link Dialect}. */
+public record JdbcJob(String id, JobDetails details, JobOptions options, int attempts)
+        implements Job {}

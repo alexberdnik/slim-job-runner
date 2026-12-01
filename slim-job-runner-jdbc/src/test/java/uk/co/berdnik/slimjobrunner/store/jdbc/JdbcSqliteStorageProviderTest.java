@@ -1,14 +1,9 @@
 package uk.co.berdnik.slimjobrunner.store.jdbc;
 
-import static java.util.Objects.requireNonNull;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -56,21 +51,6 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
     @Test
     void rejectsMalformedJobId() {
         assertThrows(StorageException.class, () -> storage().markSucceeded("not-a-number"));
-    }
-
-    @Test
-    void claimedJobCarriesItsClaimDeadline() {
-        final var id = storage().newJob(Duration.ZERO, details(), options());
-        final var before = Instant.now();
-        final var claimed = storage().fetchDueAndClaim(10).getFirst();
-        final var after = Instant.now();
-
-        assertEquals(id, claimed.id());
-        final var job = assertInstanceOf(JdbcJob.class, claimed);
-        assertRecent(
-                before.plus(MAX_TIMEOUT),
-                after.plus(MAX_TIMEOUT),
-                requireNonNull(job.claimedUntil()));
     }
 
     @Test
