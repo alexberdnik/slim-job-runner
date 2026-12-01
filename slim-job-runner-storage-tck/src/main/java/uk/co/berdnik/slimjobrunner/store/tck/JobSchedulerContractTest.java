@@ -242,7 +242,7 @@ public abstract class JobSchedulerContractTest {
                         new JobScheduler.Options(
                                 maxConcurrentJobs,
                                 SCHEDULER_OPTIONS.pollInterval(),
-                                SCHEDULER_OPTIONS.processingTimeout(),
+                                SCHEDULER_OPTIONS.shutdownTimeout(),
                                 SCHEDULER_OPTIONS.cleanupInterval()));
         final var ids = new ArrayList<String>();
 

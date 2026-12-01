@@ -20,7 +20,10 @@ final class CleanOrphanedJobsTaskTest {
                 new CleanOrphanedJobsTask(
                         storage,
                         new JobScheduler.Options(
-                                10, Duration.ZERO, Duration.ofSeconds(1), Duration.ZERO));
+                                10,
+                                Duration.ofMillis(10),
+                                Duration.ofSeconds(1),
+                                Duration.ofMillis(10)));
         task.cleanOrphanedJobs();
 
         verify(storage, timeout(1000).atLeastOnce()).requeueOrphanedJobs();
@@ -36,7 +39,7 @@ final class CleanOrphanedJobsTaskTest {
                 new CleanOrphanedJobsTask(
                         storage,
                         new JobScheduler.Options(
-                                10, Duration.ZERO, Duration.ZERO, Duration.ofMillis(10)));
+                                10, Duration.ofMillis(10), Duration.ZERO, Duration.ofMillis(10)));
         final var worker = Thread.ofVirtual().start(task);
         try {
             verify(storage, timeout(1000).atLeast(2)).requeueOrphanedJobs();

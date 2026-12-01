@@ -107,7 +107,8 @@ final class DispatchLoopTaskTest {
                         storage,
                         jobProcessor,
                         jobAdded,
-                        new JobScheduler.Options(2, Duration.ZERO, Duration.ZERO, Duration.ZERO));
+                        new JobScheduler.Options(
+                                2, Duration.ofMillis(10), Duration.ZERO, Duration.ofMillis(10)));
 
         final var job = job("1");
         when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));

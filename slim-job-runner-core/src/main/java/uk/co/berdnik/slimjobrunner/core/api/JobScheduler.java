@@ -35,23 +35,32 @@ public interface JobScheduler extends AutoCloseable {
                 storage, jobHandler, executor, backoffPolicy, defaultJobOptions, schedulerOptions);
     }
 
+    /**
+     * Scheduler options.
+     *
+     * @param maxConcurrentJobs maximum number of jobs this scheduler runs at the same time.
+     * @param pollInterval how long the dispatcher waits for due jobs before polling storage again.
+     * @param shutdownTimeout how long {@link #close()} waits for running jobs to finish. Jobs still
+     *     running after it keep their claim and are requeued once their lease expires.
+     * @param cleanupInterval how often orphaned jobs are requeued.
+     */
     record Options(
             int maxConcurrentJobs,
             Duration pollInterval,
-            Duration processingTimeout,
+            Duration shutdownTimeout,
             Duration cleanupInterval) {
         public Options {
             if (maxConcurrentJobs < 1) {
                 throw new IllegalArgumentException("maxConcurrentJobs < 1");
             }
-            if (requireNonNull(pollInterval, "pollInterval").isNegative()) {
-                throw new IllegalArgumentException("pollInterval < 0");
+            if (!requireNonNull(pollInterval, "pollInterval").isPositive()) {
+                throw new IllegalArgumentException("pollInterval <= 0");
             }
-            if (requireNonNull(processingTimeout, "processingTimeout").isNegative()) {
-                throw new IllegalArgumentException("processingTimeout < 0");
+            if (requireNonNull(shutdownTimeout, "shutdownTimeout").isNegative()) {
+                throw new IllegalArgumentException("shutdownTimeout < 0");
             }
-            if (requireNonNull(cleanupInterval, "cleanupInterval").isNegative()) {
-                throw new IllegalArgumentException("cleanupInterval < 0");
+            if (!requireNonNull(cleanupInterval, "cleanupInterval").isPositive()) {
+                throw new IllegalArgumentException("cleanupInterval <= 0");
             }
         }
     }

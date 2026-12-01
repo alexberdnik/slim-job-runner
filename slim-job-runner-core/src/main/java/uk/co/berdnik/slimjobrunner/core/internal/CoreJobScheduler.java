@@ -4,6 +4,8 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.BackoffPolicy;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
@@ -20,6 +22,9 @@ public final class CoreJobScheduler implements JobScheduler {
     private final Signal jobAdded;
     private final Thread dispatchWorker;
     private final Thread cleanupWorker;
+    private final Semaphore availableSlots;
+    private final int maxConcurrentJobs;
+    private final Duration shutdownTimeout;
 
     public CoreJobScheduler(
             final StorageProvider storage,
@@ -29,13 +34,19 @@ public final class CoreJobScheduler implements JobScheduler {
             final JobOptions defaultJobOptions,
             final Options schedulerOptions) {
         final var signal = new Signal();
+        final var slots = new Semaphore(schedulerOptions.maxConcurrentJobs());
         final var jobProcessor = new JobProcessor(storage, jobHandler, backoffPolicy);
         final var dispatcher =
                 Thread.ofVirtual()
                         .name("dispatch-loop-task")
                         .unstarted(
                                 new DispatchLoopTask(
-                                        executor, storage, jobProcessor, signal, schedulerOptions));
+                                        executor,
+                                        storage,
+                                        jobProcessor,
+                                        signal,
+                                        slots,
+                                        schedulerOptions.pollInterval().toMillis()));
         final var cleaner =
                 Thread.ofVirtual()
                         .name("clean-orphaned-jobs-task")
@@ -45,6 +56,9 @@ public final class CoreJobScheduler implements JobScheduler {
         this.jobAdded = signal;
         this.dispatchWorker = dispatcher;
         this.cleanupWorker = cleaner;
+        this.availableSlots = slots;
+        this.maxConcurrentJobs = schedulerOptions.maxConcurrentJobs();
+        this.shutdownTimeout = schedulerOptions.shutdownTimeout();
     }
 
     CoreJobScheduler(
@@ -52,12 +66,17 @@ public final class CoreJobScheduler implements JobScheduler {
             final JobOptions defaultJobOptions,
             final Signal jobAdded,
             final Thread dispatchWorker,
-            final Thread cleanupWorker) {
+            final Thread cleanupWorker,
+            final Semaphore availableSlots,
+            final Options schedulerOptions) {
         this.storage = storage;
         this.defaultJobOptions = defaultJobOptions;
         this.jobAdded = jobAdded;
         this.dispatchWorker = dispatchWorker;
         this.cleanupWorker = cleanupWorker;
+        this.availableSlots = availableSlots;
+        this.maxConcurrentJobs = schedulerOptions.maxConcurrentJobs();
+        this.shutdownTimeout = schedulerOptions.shutdownTimeout();
     }
 
     @Override
@@ -83,17 +102,43 @@ public final class CoreJobScheduler implements JobScheduler {
         return jobId;
     }
 
+    /**
+     * Stops claiming new jobs and waits up to {@link Options#shutdownTimeout()} for running jobs to
+     * finish. Jobs still running after the timeout are not interrupted; they keep their claim and
+     * are requeued once their lease expires.
+     */
     @Override
     public void close() {
         LOGGER.log(Level.DEBUG, "close");
+        final long deadline = System.nanoTime() + shutdownTimeout.toNanos();
         dispatchWorker.interrupt();
         cleanupWorker.interrupt();
         try {
-            dispatchWorker.join(defaultJobOptions.maxTimeout());
-            cleanupWorker.join(defaultJobOptions.maxTimeout());
+            dispatchWorker.join(remaining(deadline));
+            cleanupWorker.join(remaining(deadline));
+            awaitRunningJobs(deadline);
         } catch (final InterruptedException e) {
             LOGGER.log(Level.WARNING, "close", e);
             Thread.currentThread().interrupt();
         }
+    }
+
+    private void awaitRunningJobs(final long deadline) throws InterruptedException {
+        // every running job holds a slot, so all slots being free means no job is running
+        if (availableSlots.tryAcquire(
+                maxConcurrentJobs, remaining(deadline).toNanos(), TimeUnit.NANOSECONDS)) {
+            availableSlots.release(maxConcurrentJobs);
+        } else {
+            LOGGER.log(
+                    Level.WARNING,
+                    "close: {0} job(s) still running after {1}, they will be requeued once their"
+                            + " lease expires",
+                    maxConcurrentJobs - availableSlots.availablePermits(),
+                    shutdownTimeout);
+        }
+    }
+
+    private static Duration remaining(final long deadline) {
+        return Duration.ofNanos(Math.max(0, deadline - System.nanoTime()));
     }
 }

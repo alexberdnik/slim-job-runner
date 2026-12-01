@@ -16,42 +16,37 @@ import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 final class JobSchedulerTest {
 
+    private static final Duration VALID = Duration.ofSeconds(1);
+
     @Test
     void optionsRejectInvalidValues() {
+        final var negative = Duration.ofSeconds(-1);
         assertAll(
+                () -> assertInvalid(0, VALID, VALID, VALID),
+                () -> assertInvalid(1, Duration.ZERO, VALID, VALID),
+                () -> assertInvalid(1, negative, VALID, VALID),
+                () -> assertInvalid(1, VALID, negative, VALID),
+                () -> assertInvalid(1, VALID, VALID, Duration.ZERO),
+                () -> assertInvalid(1, VALID, VALID, negative));
+    }
+
+    @Test
+    void optionsAllowZeroShutdownTimeout() {
+        final var options = new JobScheduler.Options(1, VALID, Duration.ZERO, VALID);
+
+        assertEquals(Duration.ZERO, options.shutdownTimeout());
+    }
+
+    private static void assertInvalid(
+            final int maxConcurrentJobs,
+            final Duration pollInterval,
+            final Duration shutdownTimeout,
+            final Duration cleanupInterval) {
+        assertThrows(
+                IllegalArgumentException.class,
                 () ->
-                        assertThrows(
-                                IllegalArgumentException.class,
-                                () ->
-                                        new JobScheduler.Options(
-                                                0, Duration.ZERO, Duration.ZERO, Duration.ZERO)),
-                () ->
-                        assertThrows(
-                                IllegalArgumentException.class,
-                                () ->
-                                        new JobScheduler.Options(
-                                                1,
-                                                Duration.ofSeconds(-1),
-                                                Duration.ZERO,
-                                                Duration.ZERO)),
-                () ->
-                        assertThrows(
-                                IllegalArgumentException.class,
-                                () ->
-                                        new JobScheduler.Options(
-                                                1,
-                                                Duration.ZERO,
-                                                Duration.ofSeconds(-1),
-                                                Duration.ZERO)),
-                () ->
-                        assertThrows(
-                                IllegalArgumentException.class,
-                                () ->
-                                        new JobScheduler.Options(
-                                                1,
-                                                Duration.ZERO,
-                                                Duration.ZERO,
-                                                Duration.ofSeconds(-1))));
+                        new JobScheduler.Options(
+                                maxConcurrentJobs, pollInterval, shutdownTimeout, cleanupInterval));
     }
 
     @Test
