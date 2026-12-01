@@ -16,7 +16,7 @@ public final class DispatchLoopTask implements Runnable {
     private final Executor executor;
     private final StorageProvider storage;
     private final JobProcessor jobProcessor;
-    private final Signal jobAdded;
+    private final Signal wakeUp;
     private final Semaphore availableSlots;
     private final long pollIntervalMs;
 
@@ -24,13 +24,13 @@ public final class DispatchLoopTask implements Runnable {
             final Executor executor,
             final StorageProvider storage,
             final JobProcessor jobProcessor,
-            final Signal jobAdded,
+            final Signal wakeUp,
             final JobScheduler.Options schedulerOptions) {
         this(
                 executor,
                 storage,
                 jobProcessor,
-                jobAdded,
+                wakeUp,
                 new Semaphore(schedulerOptions.maxConcurrentJobs()),
                 schedulerOptions.pollInterval().toMillis());
     }
@@ -39,13 +39,13 @@ public final class DispatchLoopTask implements Runnable {
             final Executor executor,
             final StorageProvider storage,
             final JobProcessor jobProcessor,
-            final Signal jobAdded,
+            final Signal wakeUp,
             final Semaphore availableSlots,
             final long pollIntervalMs) {
         this.executor = executor;
         this.storage = storage;
         this.jobProcessor = jobProcessor;
-        this.jobAdded = jobAdded;
+        this.wakeUp = wakeUp;
         this.availableSlots = availableSlots;
         this.pollIntervalMs = pollIntervalMs;
     }
@@ -56,7 +56,7 @@ public final class DispatchLoopTask implements Runnable {
         while (!Thread.currentThread().isInterrupted()) {
             final int submitted = dispatch();
             if (submitted == 0) {
-                jobAdded.join(pollIntervalMs);
+                wakeUp.join(pollIntervalMs);
             }
         }
         LOGGER.log(Level.INFO, "dispatch thread stopped");
@@ -75,6 +75,7 @@ public final class DispatchLoopTask implements Runnable {
                             jobProcessor.processJob(job);
                         } finally {
                             availableSlots.release();
+                            wakeUp.send();
                         }
                     });
                     submitted++;

@@ -1,7 +1,6 @@
 package uk.co.berdnik.slimjobrunner.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -112,12 +111,12 @@ final class JobProcessorTest {
         final var job = job(1, 3);
         doThrow(new RuntimeException("transient")).when(jobHandler).handle(TYPE, PARAMS);
         final var delay = Duration.ofSeconds(30);
-        when(backoffPolicy.delayFor(1)).thenReturn(delay);
+        when(backoffPolicy.delayFor(2)).thenReturn(delay);
 
         processor.processJob(job);
 
         verify(storage).markRescheduled(JOB_ID, "transient", delay);
-        verify(backoffPolicy).delayFor(1);
+        verify(backoffPolicy).delayFor(2);
         verify(storage, never()).markFailed(any(), any());
         verify(storage, never()).markSucceeded(any());
     }
@@ -127,7 +126,7 @@ final class JobProcessorTest {
         final var job = job(1, 3);
         doThrow(new RuntimeException()).when(jobHandler).handle(TYPE, PARAMS);
         final var delay = Duration.ofSeconds(5);
-        when(backoffPolicy.delayFor(1)).thenReturn(delay);
+        when(backoffPolicy.delayFor(2)).thenReturn(delay);
 
         processor.processJob(job);
 
@@ -140,7 +139,7 @@ final class JobProcessorTest {
         final var job = job(2, 3);
         doThrow(new RuntimeException("transient")).when(jobHandler).handle(TYPE, PARAMS);
         final var delay = Duration.ofMillis(500);
-        when(backoffPolicy.delayFor(2)).thenReturn(delay);
+        when(backoffPolicy.delayFor(3)).thenReturn(delay);
 
         processor.processJob(job);
 
@@ -193,30 +192,45 @@ final class JobProcessorTest {
         verify(storage, never()).markFailed(JOB_ID, "job failed after 3 attempts");
     }
 
-    // ------------------------------------------------------------------
-    // documents current (missing) error handling on markFailed/markRescheduled
-    // ------------------------------------------------------------------
+    @Test
+    void firstRetryUsesFirstBackoffDelay() {
+        final var job = job(0, 3);
+        doThrow(new RuntimeException("transient")).when(jobHandler).handle(TYPE, PARAMS);
+        final var delay = Duration.ofSeconds(1);
+        when(backoffPolicy.delayFor(1)).thenReturn(delay);
+
+        processor.processJob(job);
+
+        verify(storage).markRescheduled(JOB_ID, "transient", delay);
+    }
 
     @Test
-    void markFailedFailureFromNonRetryablePathPropagates() {
-        // the `// todo handle storage exceptions` at the bottom means exceptions
-        // from markFailed/markRescheduled are currently NOT swallowed.
+    void markFailedStorageFailureFromNonRetryablePathIsSwallowed() {
         final var job = job(1, 3);
         doThrow(new NonRetryableJobException("bad")).when(jobHandler).handle(TYPE, PARAMS);
         doThrow(new RuntimeException("db down")).when(storage).markFailed(JOB_ID, "bad");
 
-        assertThrows(RuntimeException.class, () -> processor.processJob(job));
+        assertDoesNotThrow(() -> processor.processJob(job));
     }
 
     @Test
-    void markRescheduledFailurePropagates() {
+    void markFailedStorageFailureWhenRetriesExhaustedIsSwallowed() {
+        final var job = job(3, 3);
+        doThrow(new RuntimeException("boom")).when(jobHandler).handle(TYPE, PARAMS);
+        doThrow(new RuntimeException("db down")).when(storage).markFailed(JOB_ID, "boom");
+
+        assertDoesNotThrow(() -> processor.processJob(job));
+    }
+
+    @Test
+    void markRescheduledStorageFailureIsSwallowed() {
         final var job = job(1, 3);
         doThrow(new RuntimeException("transient")).when(jobHandler).handle(TYPE, PARAMS);
-        when(backoffPolicy.delayFor(1)).thenReturn(Duration.ofSeconds(1));
+        when(backoffPolicy.delayFor(2)).thenReturn(Duration.ofSeconds(1));
         doThrow(new RuntimeException("db down"))
                 .when(storage)
                 .markRescheduled(eq(JOB_ID), any(), any());
 
-        assertThrows(RuntimeException.class, () -> processor.processJob(job));
+        assertDoesNotThrow(() -> processor.processJob(job));
     }
 }

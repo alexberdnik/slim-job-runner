@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -62,6 +63,34 @@ final class DispatchLoopTaskTest {
         executor.runNext();
 
         verify(jobProcessor).processJob(job);
+        assertEquals(2, slots.availablePermits());
+    }
+
+    @Test
+    void wakesLoopWhenSlotIsFreed() {
+        final var job = job("1");
+
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
+
+        task.dispatch();
+        verify(jobAdded, never()).send();
+
+        executor.runNext();
+
+        verify(jobAdded).send();
+    }
+
+    @Test
+    void wakesLoopWhenProcessingThrows() {
+        final var job = job("1");
+
+        when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
+        doThrow(new RuntimeException("boom")).when(jobProcessor).processJob(job);
+
+        task.dispatch();
+        assertThrows(RuntimeException.class, executor::runNext);
+
+        verify(jobAdded).send();
         assertEquals(2, slots.availablePermits());
     }
 

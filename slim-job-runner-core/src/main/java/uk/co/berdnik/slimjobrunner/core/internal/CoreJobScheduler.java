@@ -70,9 +70,15 @@ public final class CoreJobScheduler implements JobScheduler {
     @Override
     public String schedule(
             final Duration delay, final JobDetails details, final @Nullable JobOptions options) {
-        LOGGER.log(Level.DEBUG, "schedule: %d %d %d", delay, details, options);
         final var jobOptions = options == null ? defaultJobOptions : options;
         final var jobId = storage.newJob(delay, details, jobOptions);
+        LOGGER.log(
+                Level.DEBUG,
+                "schedule: job {0} of type {1} in {2}, {3}",
+                jobId,
+                details.type(),
+                delay,
+                jobOptions);
         jobAdded.send();
         return jobId;
     }
