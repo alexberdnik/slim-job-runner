@@ -41,7 +41,7 @@ final class JdbcPostgresStorageProviderTest extends StorageProviderContractTest 
         final var dataSource = postgres.getPostgresDatabase();
         JdbcPostgresStorageProviderTest.dataSource = dataSource;
         inspector = new JdbcStorageInspector(dataSource, TABLE);
-        new JdbcStorageProvider(NODE_ID, dataSource, new PostgresDialect(TABLE)).init();
+        new JdbcStorageProvider(NODE_ID, dataSource, Dialect.postgres(TABLE)).init();
     }
 
     @AfterAll
@@ -53,8 +53,7 @@ final class JdbcPostgresStorageProviderTest extends StorageProviderContractTest 
 
     @Override
     protected StorageProvider createProvider(final String nodeId) {
-        final var provider =
-                new JdbcStorageProvider(nodeId, dataSource(), new PostgresDialect(TABLE));
+        final var provider = new JdbcStorageProvider(nodeId, dataSource(), Dialect.postgres(TABLE));
         provider.init();
         return provider;
     }

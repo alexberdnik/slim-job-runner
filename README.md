@@ -21,7 +21,7 @@ Group id: `uk.co.berdnik`.
 ## Usage
 
 ```java
-var storage = new JdbcStorageProvider("node-1", dataSource, new PostgresDialect("jobs"));
+var storage = new JdbcStorageProvider("node-1", dataSource, Dialect.postgres("jobs"));
 storage.init(); // creates the table and indexes if they don't exist
 
 JobHandler handler = (type, params) -> {
@@ -54,7 +54,7 @@ try (var executor = Executors.newVirtualThreadPerTaskExecutor();
 Other storage providers:
 
 ```java
-new SqliteDialect("jobs")                         // with JdbcStorageProvider
+Dialect.sqlite("jobs")                            // with JdbcStorageProvider
 new MongoStorageProvider("node-1", collection)    // MongoCollection<Document>
 new InMemoryStorageProvider()
 ```

@@ -37,13 +37,12 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
         dataSource.setBusyTimeout(10_000);
         JdbcSqliteStorageProviderTest.dataSource = dataSource;
         inspector = new JdbcStorageInspector(dataSource, TABLE);
-        new JdbcStorageProvider(NODE_ID, dataSource, new SqliteDialect(TABLE)).init();
+        new JdbcStorageProvider(NODE_ID, dataSource, Dialect.sqlite(TABLE)).init();
     }
 
     @Override
     protected StorageProvider createProvider(final String nodeId) {
-        final var provider =
-                new JdbcStorageProvider(nodeId, dataSource(), new SqliteDialect(TABLE));
+        final var provider = new JdbcStorageProvider(nodeId, dataSource(), Dialect.sqlite(TABLE));
         provider.init();
         return provider;
     }

@@ -23,7 +23,7 @@ final class JdbcStorageProviderTest {
         final var dataSource = mock(DataSource.class);
         when(dataSource.getConnection()).thenThrow(new SQLException("unavailable"));
 
-        final var provider = new JdbcStorageProvider("node", dataSource, new SqliteDialect("jobs"));
+        final var provider = new JdbcStorageProvider("node", dataSource, Dialect.sqlite("jobs"));
         final var exception = assertThrows(StorageException.class, provider::init);
 
         assertInstanceOf(SQLException.class, requireNonNull(exception.getCause()));
@@ -34,7 +34,7 @@ final class JdbcStorageProviderTest {
         final var dataSource = mock(DataSource.class);
         when(dataSource.getConnection()).thenThrow(new SQLException("gone"));
 
-        final var provider = new JdbcStorageProvider("node", dataSource, new SqliteDialect("jobs"));
+        final var provider = new JdbcStorageProvider("node", dataSource, Dialect.sqlite("jobs"));
         final var exception = assertThrows(StorageException.class, () -> provider.release("1"));
 
         assertInstanceOf(SQLException.class, requireNonNull(exception.getCause()));
@@ -50,7 +50,7 @@ final class JdbcStorageProviderTest {
         when(statement.executeUpdate()).thenReturn(0);
         doThrow(new SQLException("rollback failed")).when(connection).rollback();
 
-        final var provider = new JdbcStorageProvider("node", dataSource, new SqliteDialect("jobs"));
+        final var provider = new JdbcStorageProvider("node", dataSource, Dialect.sqlite("jobs"));
         final var exception = assertThrows(StorageException.class, () -> provider.release("1"));
 
         assertEquals(1, exception.getSuppressed().length);
