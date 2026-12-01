@@ -97,11 +97,9 @@ class SqlDialect implements Dialect {
             final String lockClause) {
         final var unclaim =
                 """
-                    claimed_at = NULL,
                     claimed_until = NULL,
                     claimed_by = NULL,
-                    updated_at = %s,
-                    version = version + 1\
+                    updated_at = %s\
                 """
                         .formatted(now);
         return new Statements(
@@ -109,7 +107,6 @@ class SqlDialect implements Dialect {
                         """
                         CREATE TABLE IF NOT EXISTS %1$s (
                             id %2$s,
-                            version INTEGER NOT NULL,
                             state TEXT NOT NULL,
                             type TEXT NOT NULL,
                             params TEXT NOT NULL,
@@ -118,7 +115,6 @@ class SqlDialect implements Dialect {
                             created_at %3$s NOT NULL,
                             scheduled_at %3$s,
                             updated_at %3$s NOT NULL,
-                            claimed_at %3$s,
                             claimed_until %3$s,
                             claimed_by TEXT,
                             attempts INTEGER NOT NULL,
@@ -132,21 +128,19 @@ class SqlDialect implements Dialect {
                                 .formatted(table)),
                 """
                 INSERT INTO %1$s (
-                    version, state, type, params, max_retries,
+                    state, type, params, max_retries,
                     max_timeout_ms, created_at, scheduled_at, updated_at, attempts)
                 VALUES
-                    (1, 'SCHEDULED', ?, ?, ?, ?, %2$s, %2$s + ?, %2$s, 0)\
+                    ('SCHEDULED', ?, ?, ?, ?, %2$s, %2$s + ?, %2$s, 0)\
                 """
                         .formatted(table, now),
                 """
                 UPDATE %1$s
                 SET
                     state = 'PROCESSING',
-                    claimed_at = %2$s,
                     claimed_until = %2$s + max_timeout_ms,
                     claimed_by = ?,
-                    updated_at = %2$s,
-                    version = version + 1
+                    updated_at = %2$s
                 WHERE id IN (
                     SELECT id
                     FROM %1$s
@@ -325,7 +319,6 @@ class SqlDialect implements Dialect {
     private static JdbcJob toJob(final ResultSet resultSet) throws SQLException {
         return new JdbcJob(
                 String.valueOf(resultSet.getLong("id")),
-                resultSet.getInt("version"),
                 JdbcJob.State.valueOf(resultSet.getString("state")),
                 new JobDetails(resultSet.getString("type"), params(resultSet.getString("params"))),
                 new JobOptions(
@@ -334,7 +327,6 @@ class SqlDialect implements Dialect {
                 Instant.ofEpochMilli(resultSet.getLong("created_at")),
                 instant(resultSet, "scheduled_at"),
                 Instant.ofEpochMilli(resultSet.getLong("updated_at")),
-                instant(resultSet, "claimed_at"),
                 instant(resultSet, "claimed_until"),
                 resultSet.getString("claimed_by"),
                 resultSet.getInt("attempts"),

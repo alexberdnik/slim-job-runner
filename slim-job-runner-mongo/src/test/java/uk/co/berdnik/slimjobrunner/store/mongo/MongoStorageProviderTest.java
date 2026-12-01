@@ -41,14 +41,12 @@ import uk.co.berdnik.slimjobrunner.store.tck.StorageProviderContractTest;
 final class MongoStorageProviderTest extends StorageProviderContractTest {
 
     private static final String ID = "_id";
-    private static final String VERSION = "version";
     private static final String STATE = "state";
     private static final String TYPE = "type";
     private static final String PARAMS = "params";
     private static final String MAX_TIMEOUT_MS = "max_timeout_ms";
     private static final String CREATED_AT = "created_at";
     private static final String SCHEDULED_AT = "scheduled_at";
-    private static final String CLAIMED_AT = "claimed_at";
     private static final String CLAIMED_UNTIL = "claimed_until";
     private static final String CLAIM_ID = "claim_id";
     private static final String ATTEMPTS = "attempts";
@@ -92,7 +90,6 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
         final var createdAt = requireNonNull(stored.getDate(CREATED_AT)).toInstant();
 
         assertRecent(before, after, createdAt);
-        assertEquals(1, stored.getInteger(VERSION));
         assertEquals("SCHEDULED", stored.getString(STATE));
         assertEquals("test-job", stored.getString(TYPE));
         assertEquals(Map.of("key", "value"), stored.get(PARAMS));
@@ -140,21 +137,16 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
     }
 
     @Test
-    void claimStampsClaimedAtAndCompletionIncrementsVersion() {
+    void claimDeadlineUsesJobTimeoutAndIsClearedOnCompletion() {
         final var id = newJob(Duration.ZERO);
 
+        final var before = Instant.now();
         storage().fetchDueAndClaim(10);
-        final var claimed = rawJob(id);
-        assertEquals(2, claimed.getInteger(VERSION));
-        final var claimedAt = requireNonNull(claimed.getDate(CLAIMED_AT)).getTime();
-        final var claimedUntil = requireNonNull(claimed.getDate(CLAIMED_UNTIL)).getTime();
-        assertEquals(
-                MAX_TIMEOUT.toMillis(),
-                claimedUntil - claimedAt,
-                "the deadline uses the job timeout");
+        final var after = Instant.now();
+        final var claimedUntil = requireNonNull(rawJob(id).getDate(CLAIMED_UNTIL)).toInstant();
+        assertRecent(before.plus(MAX_TIMEOUT), after.plus(MAX_TIMEOUT), claimedUntil);
 
         storage().markSucceeded(id);
-        assertEquals(3, rawJob(id).getInteger(VERSION));
         assertFalse(rawJob(id).containsKey(CLAIMED_UNTIL), "the deadline is cleared on completion");
     }
 
@@ -205,7 +197,6 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
         final var stored = rawJob(id);
         assertRecent(
                 before, Instant.now(), requireNonNull(stored.getDate(SCHEDULED_AT)).toInstant());
-        assertEquals(3, stored.getInteger(VERSION));
         assertEquals("job re-queued after processing timeout", stored.getString(LAST_ERROR));
     }
 
@@ -305,10 +296,8 @@ final class MongoStorageProviderTest extends StorageProviderContractTest {
 
         @Override
         public void ageClaim(final String id, final Duration age) {
-            final var claimedAt = Instant.now().minus(age);
             final var maxTimeout = requireNonNull(rawJob(id).getLong(MAX_TIMEOUT_MS));
-            setDate(id, CLAIMED_AT, claimedAt);
-            setDate(id, CLAIMED_UNTIL, claimedAt.plusMillis(maxTimeout));
+            setDate(id, CLAIMED_UNTIL, Instant.now().minus(age).plusMillis(maxTimeout));
         }
 
         @Override

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
@@ -60,13 +61,16 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
     @Test
     void claimedJobCarriesItsClaimDeadline() {
         final var id = storage().newJob(Duration.ZERO, details(), options());
+        final var before = Instant.now();
         final var claimed = storage().fetchDueAndClaim(10).getFirst();
+        final var after = Instant.now();
 
         assertEquals(id, claimed.id());
         final var job = assertInstanceOf(JdbcJob.class, claimed);
-        final var claimedAt = requireNonNull(job.claimedAt());
-        final var deadline = claimedAt.plus(MAX_TIMEOUT);
-        assertRecent(deadline, deadline, requireNonNull(job.claimedUntil()));
+        assertRecent(
+                before.plus(MAX_TIMEOUT),
+                after.plus(MAX_TIMEOUT),
+                requireNonNull(job.claimedUntil()));
     }
 
     @Test
@@ -87,9 +91,9 @@ final class JdbcSqliteStorageProviderTest extends StorageProviderContractTest {
         final var sql =
                 """
                 INSERT INTO jobs (
-                    version, state, type, params, max_retries, max_timeout_ms,
+                    state, type, params, max_retries, max_timeout_ms,
                     created_at, scheduled_at, updated_at, attempts)
-                VALUES (1, 'SCHEDULED', 'raw', ?, 10, 60000, 0, 0, 0, 0)\
+                VALUES ('SCHEDULED', 'raw', ?, 10, 60000, 0, 0, 0, 0)\
                 """;
         try (var connection = dataSource().getConnection();
                 var statement = connection.prepareStatement(sql)) {
