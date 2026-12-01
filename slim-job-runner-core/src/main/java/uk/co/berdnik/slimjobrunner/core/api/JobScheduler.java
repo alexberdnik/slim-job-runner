@@ -8,6 +8,11 @@ import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.internal.CoreJobScheduler;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
+/**
+ * Schedules jobs and runs them through a {@link JobHandler}.
+ *
+ * <p>Jobs are delivered at least once and may run more than once, see {@link JobHandler} for when.
+ */
 public interface JobScheduler extends AutoCloseable {
     void start();
 
