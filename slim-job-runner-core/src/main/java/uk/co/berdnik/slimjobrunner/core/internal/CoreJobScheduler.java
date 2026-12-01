@@ -21,7 +21,6 @@ public final class CoreJobScheduler implements JobScheduler {
     private final JobOptions defaultJobOptions;
     private final Signal jobAdded;
     private final Thread dispatchWorker;
-    private final Thread cleanupWorker;
     private final Semaphore availableSlots;
     private final int maxConcurrentJobs;
     private final Duration shutdownTimeout;
@@ -46,16 +45,12 @@ public final class CoreJobScheduler implements JobScheduler {
                                         jobProcessor,
                                         signal,
                                         slots,
-                                        schedulerOptions.pollInterval().toMillis()));
-        final var cleaner =
-                Thread.ofVirtual()
-                        .name("clean-orphaned-jobs-task")
-                        .unstarted(new CleanOrphanedJobsTask(storage, schedulerOptions));
+                                        schedulerOptions.pollInterval().toMillis(),
+                                        schedulerOptions.cleanupInterval().toMillis()));
         this.storage = storage;
         this.defaultJobOptions = defaultJobOptions;
         this.jobAdded = signal;
         this.dispatchWorker = dispatcher;
-        this.cleanupWorker = cleaner;
         this.availableSlots = slots;
         this.maxConcurrentJobs = schedulerOptions.maxConcurrentJobs();
         this.shutdownTimeout = schedulerOptions.shutdownTimeout();
@@ -66,14 +61,12 @@ public final class CoreJobScheduler implements JobScheduler {
             final JobOptions defaultJobOptions,
             final Signal jobAdded,
             final Thread dispatchWorker,
-            final Thread cleanupWorker,
             final Semaphore availableSlots,
             final Options schedulerOptions) {
         this.storage = storage;
         this.defaultJobOptions = defaultJobOptions;
         this.jobAdded = jobAdded;
         this.dispatchWorker = dispatchWorker;
-        this.cleanupWorker = cleanupWorker;
         this.availableSlots = availableSlots;
         this.maxConcurrentJobs = schedulerOptions.maxConcurrentJobs();
         this.shutdownTimeout = schedulerOptions.shutdownTimeout();
@@ -83,7 +76,6 @@ public final class CoreJobScheduler implements JobScheduler {
     public void start() {
         LOGGER.log(Level.DEBUG, "start");
         dispatchWorker.start();
-        cleanupWorker.start();
     }
 
     @Override
@@ -112,10 +104,8 @@ public final class CoreJobScheduler implements JobScheduler {
         LOGGER.log(Level.DEBUG, "close");
         final long deadline = System.nanoTime() + shutdownTimeout.toNanos();
         dispatchWorker.interrupt();
-        cleanupWorker.interrupt();
         try {
             dispatchWorker.join(remaining(deadline));
-            cleanupWorker.join(remaining(deadline));
             awaitRunningJobs(deadline);
         } catch (final InterruptedException e) {
             LOGGER.log(Level.WARNING, "close", e);

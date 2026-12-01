@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -22,7 +23,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import org.junit.jupiter.api.Test;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
-import uk.co.berdnik.slimjobrunner.core.api.JobScheduler;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 final class DispatchLoopTaskTest {
@@ -34,7 +34,7 @@ final class DispatchLoopTaskTest {
     private final ManualExecutor executor = new ManualExecutor();
     private final Semaphore slots = new Semaphore(2);
     private final DispatchLoopTask task =
-            new DispatchLoopTask(executor, storage, jobProcessor, jobAdded, slots, 0);
+            new DispatchLoopTask(executor, storage, jobProcessor, jobAdded, slots, 0, 0);
 
     @Test
     void submitsFetchedJobs() {
@@ -103,12 +103,7 @@ final class DispatchLoopTaskTest {
 
         final var task =
                 new DispatchLoopTask(
-                        rejectingExecutor,
-                        storage,
-                        jobProcessor,
-                        jobAdded,
-                        new JobScheduler.Options(
-                                2, Duration.ofMillis(10), Duration.ZERO, Duration.ofMillis(10)));
+                        rejectingExecutor, storage, jobProcessor, jobAdded, slots, 0, 0);
 
         final var job = job("1");
         when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
@@ -165,7 +160,7 @@ final class DispatchLoopTaskTest {
         final var localSlots = new Semaphore(2);
         final var task =
                 new DispatchLoopTask(
-                        rejectingExecutor, storage, jobProcessor, jobAdded, localSlots, 0);
+                        rejectingExecutor, storage, jobProcessor, jobAdded, localSlots, 0, 0);
         final var job = job("1");
         when(storage.fetchDueAndClaim(eq(2))).thenReturn(List.of(job));
         doThrow(new RuntimeException("release failed")).when(storage).release("1");
@@ -180,12 +175,61 @@ final class DispatchLoopTaskTest {
         when(storage.fetchDueAndClaim(anyInt())).thenReturn(List.of(job), List.of());
         final var running =
                 new DispatchLoopTask(
-                        Runnable::run, storage, jobProcessor, new Signal(), new Semaphore(1), 10);
+                        Runnable::run,
+                        storage,
+                        jobProcessor,
+                        new Signal(),
+                        new Semaphore(1),
+                        10,
+                        Duration.ofHours(1).toMillis());
 
         final var worker = Thread.ofVirtual().start(running);
         try {
             verify(jobProcessor, timeout(1000)).processJob(job);
             verify(storage, timeout(1000).atLeast(2)).fetchDueAndClaim(anyInt());
+        } finally {
+            worker.interrupt();
+            worker.join(1000);
+        }
+
+        assertFalse(worker.isAlive());
+    }
+
+    @Test
+    void runCleansOrphanedJobsOnStartThenOncePerInterval() throws Exception {
+        final var running =
+                new DispatchLoopTask(
+                        executor,
+                        storage,
+                        jobProcessor,
+                        new Signal(),
+                        new Semaphore(1),
+                        10,
+                        Duration.ofHours(1).toMillis());
+
+        final var worker = Thread.ofVirtual().start(running);
+        try {
+            verify(storage, timeout(1000).atLeast(3)).fetchDueAndClaim(anyInt());
+        } finally {
+            worker.interrupt();
+            worker.join(1000);
+        }
+
+        verify(storage, times(1)).requeueOrphanedJobs();
+    }
+
+    @Test
+    void runKeepsCleaningAfterStorageFailure() throws Exception {
+        when(storage.requeueOrphanedJobs())
+                .thenThrow(new RuntimeException("storage failed"))
+                .thenReturn(1);
+        final var running =
+                new DispatchLoopTask(
+                        executor, storage, jobProcessor, new Signal(), new Semaphore(1), 10, 10);
+
+        final var worker = Thread.ofVirtual().start(running);
+        try {
+            verify(storage, timeout(1000).atLeast(2)).requeueOrphanedJobs();
         } finally {
             worker.interrupt();
             worker.join(1000);

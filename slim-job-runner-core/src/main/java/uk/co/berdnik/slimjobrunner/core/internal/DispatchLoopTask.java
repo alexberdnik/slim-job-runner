@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
-import uk.co.berdnik.slimjobrunner.core.api.JobScheduler;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
 public final class DispatchLoopTask implements Runnable {
@@ -19,21 +19,7 @@ public final class DispatchLoopTask implements Runnable {
     private final Signal wakeUp;
     private final Semaphore availableSlots;
     private final long pollIntervalMs;
-
-    public DispatchLoopTask(
-            final Executor executor,
-            final StorageProvider storage,
-            final JobProcessor jobProcessor,
-            final Signal wakeUp,
-            final JobScheduler.Options schedulerOptions) {
-        this(
-                executor,
-                storage,
-                jobProcessor,
-                wakeUp,
-                new Semaphore(schedulerOptions.maxConcurrentJobs()),
-                schedulerOptions.pollInterval().toMillis());
-    }
+    private final long cleanupIntervalNanos;
 
     public DispatchLoopTask(
             final Executor executor,
@@ -41,25 +27,43 @@ public final class DispatchLoopTask implements Runnable {
             final JobProcessor jobProcessor,
             final Signal wakeUp,
             final Semaphore availableSlots,
-            final long pollIntervalMs) {
+            final long pollIntervalMs,
+            final long cleanupIntervalMs) {
         this.executor = executor;
         this.storage = storage;
         this.jobProcessor = jobProcessor;
         this.wakeUp = wakeUp;
         this.availableSlots = availableSlots;
         this.pollIntervalMs = pollIntervalMs;
+        this.cleanupIntervalNanos = TimeUnit.MILLISECONDS.toNanos(cleanupIntervalMs);
     }
 
     @Override
     public void run() {
         LOGGER.log(Level.INFO, "dispatch thread started");
+        long nextCleanup = System.nanoTime();
         while (!Thread.currentThread().isInterrupted()) {
+            if (System.nanoTime() - nextCleanup >= 0) {
+                cleanOrphanedJobs();
+                nextCleanup = System.nanoTime() + cleanupIntervalNanos;
+            }
             final int submitted = dispatch();
             if (submitted == 0) {
                 wakeUp.join(pollIntervalMs);
             }
         }
         LOGGER.log(Level.INFO, "dispatch thread stopped");
+    }
+
+    void cleanOrphanedJobs() {
+        try {
+            final int requeued = storage.requeueOrphanedJobs();
+            if (requeued > 0) {
+                LOGGER.log(Level.DEBUG, "cleanOrphanedJobs: {0} requeued", requeued);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.log(Level.ERROR, "cleanOrphanedJobs: storage failure", e);
+        }
     }
 
     int dispatch() {

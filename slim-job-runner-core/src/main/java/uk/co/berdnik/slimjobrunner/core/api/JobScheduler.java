@@ -47,7 +47,8 @@ public interface JobScheduler extends AutoCloseable {
      * @param pollInterval how long the dispatcher waits for due jobs before polling storage again.
      * @param shutdownTimeout how long {@link #close()} waits for running jobs to finish. Jobs still
      *     running after it keep their claim and are requeued once their lease expires.
-     * @param cleanupInterval how often orphaned jobs are requeued.
+     * @param cleanupInterval how often orphaned jobs are requeued. Checked by the dispatcher, so
+     *     the actual interval can be up to {@code pollInterval} longer.
      */
     record Options(
             int maxConcurrentJobs,

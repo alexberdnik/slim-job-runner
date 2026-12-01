@@ -26,7 +26,6 @@ final class CoreJobSchedulerTest {
     private final StorageProvider storage = mock();
     private final Signal jobAdded = mock();
     private final Thread dispatchWorker = mock();
-    private final Thread cleanupWorker = mock();
 
     private static final int MAX_CONCURRENT_JOBS = 2;
 
@@ -78,19 +77,17 @@ final class CoreJobSchedulerTest {
     }
 
     @Test
-    void startStartsBothWorkers() {
+    void startStartsDispatcher() {
         scheduler.start();
 
         verify(dispatchWorker).start();
-        verify(cleanupWorker).start();
     }
 
     @Test
-    void closeClosesBothWorkers() {
+    void closeStopsDispatcher() {
         scheduler.close();
 
         verify(dispatchWorker).interrupt();
-        verify(cleanupWorker).interrupt();
     }
 
     @Test
@@ -149,7 +146,6 @@ final class CoreJobSchedulerTest {
                 defaultOptions,
                 jobAdded,
                 dispatchWorker,
-                cleanupWorker,
                 slots,
                 new JobScheduler.Options(
                         MAX_CONCURRENT_JOBS,
