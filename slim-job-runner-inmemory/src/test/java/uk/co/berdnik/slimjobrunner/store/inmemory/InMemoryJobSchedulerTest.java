@@ -9,7 +9,8 @@ import uk.co.berdnik.slimjobrunner.store.tck.JobSchedulerContractTest;
 /** Runs the scheduler contract against {@link InMemoryStorageProvider}. */
 final class InMemoryJobSchedulerTest extends JobSchedulerContractTest {
 
-    private final ConcurrentMap<String, InMemoryJob> jobs = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, InMemoryStorageProvider.StoredJob> jobs =
+            new ConcurrentHashMap<>();
 
     @Override
     protected StorageProvider createProvider(final String nodeId) {

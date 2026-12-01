@@ -11,32 +11,33 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import org.jspecify.annotations.Nullable;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.api.JobDetails;
 import uk.co.berdnik.slimjobrunner.core.api.JobOptions;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageException;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
+/**
+ * Storage that keeps jobs in memory, for tests and single-process use. Jobs are lost when the
+ * process stops. A job is removed as soon as it succeeds or fails.
+ *
+ * <p>Lock-free: every change is a single atomic operation on the map. Jobs are immutable and every
+ * change after a claim counts an attempt or removes the job, so a compare-and-swap against a stale
+ * copy always fails.
+ */
 public final class InMemoryStorageProvider implements StorageProvider {
-    private static final String ERROR_REQUEUED = "job re-queued after processing timeout";
-    private static final String ERROR_RETRIES_EXHAUSTED = "job failed after exhausting retries";
-
-    private static final Comparator<InMemoryJob> JOB_COMPARATOR =
-            Comparator.comparing(
-                            InMemoryJob::scheduledAt,
-                            Comparator.nullsLast(Comparator.naturalOrder()))
-                    .thenComparing(InMemoryJob::createdAt);
-
     private final String nodeId;
-    private final ConcurrentMap<String, InMemoryJob> jobs;
+    private final ConcurrentMap<String, StoredJob> jobs;
     private final Clock clock;
 
     public InMemoryStorageProvider() {
         this(UUID.randomUUID().toString(), new ConcurrentHashMap<>(), Clock.systemUTC());
     }
 
-    public InMemoryStorageProvider(
-            final String nodeId, final ConcurrentMap<String, InMemoryJob> jobs, final Clock clock) {
+    /** For tests: providers given the same map act as nodes sharing one storage. */
+    InMemoryStorageProvider(
+            final String nodeId, final ConcurrentMap<String, StoredJob> jobs, final Clock clock) {
         this.nodeId = requireNonNull(nodeId, "nodeId");
         this.jobs = requireNonNull(jobs, "jobs");
         this.clock = requireNonNull(clock, "clock");
@@ -44,56 +45,42 @@ public final class InMemoryStorageProvider implements StorageProvider {
 
     @Override
     public String newJob(final Duration delay, final JobDetails details, final JobOptions options) {
-        final var now = clock.instant();
-        final var job =
-                new InMemoryJob(
-                        UUID.randomUUID().toString(),
-                        InMemoryJob.JobState.SCHEDULED,
-                        details,
-                        options,
-                        now,
-                        now.plus(delay),
-                        now,
-                        null,
-                        null,
-                        0,
-                        null);
-        jobs.put(job.id(), job);
-        return job.id();
+        final var id = UUID.randomUUID().toString();
+        jobs.put(
+                id,
+                new StoredJob(id, details, options, clock.instant().plus(delay), null, null, 0));
+        return id;
     }
 
     @Override
     public List<Job> fetchDueAndClaim(final int limit) {
-        if (limit <= 0) {
-            return List.of();
-        }
-        final var result = new ArrayList<Job>();
         final var now = clock.instant();
-        final var jobsSnapshot = new ArrayList<>(jobs.values());
-        jobsSnapshot.sort(JOB_COMPARATOR);
-        for (final var job : jobsSnapshot) {
-            if (job.state() != InMemoryJob.JobState.SCHEDULED || now.isBefore(dueAt(job))) {
-                continue;
+        final var due =
+                jobs.values().stream()
+                        .filter(job -> job.claimedBy() == null && !job.scheduledAt().isAfter(now))
+                        .sorted(Comparator.comparing(StoredJob::scheduledAt))
+                        .toList();
+        final var claimed = new ArrayList<Job>();
+        for (final var job : due) {
+            if (claimed.size() >= limit) {
+                break;
             }
-            final var claimed = claimed(job, now);
-            if (jobs.replace(job.id(), job, claimed)) {
-                result.add(claimed);
-                if (result.size() == limit) {
-                    break;
-                }
+            final var claim = job.claim(nodeId, now);
+            if (jobs.replace(job.id(), job, claim)) {
+                claimed.add(claim);
             }
         }
-        return result;
+        return claimed;
     }
 
     @Override
     public void markSucceeded(final String id) {
-        complete(id);
+        remove(id);
     }
 
     @Override
     public void markFailed(final String id, final String error) {
-        complete(id);
+        remove(id);
     }
 
     @Override
@@ -101,116 +88,76 @@ public final class InMemoryStorageProvider implements StorageProvider {
         if (retryDelay.isNegative()) {
             throw new IllegalArgumentException("retryDelay must not be negative");
         }
-        final var job = storedJob(id);
-        if (job.state() != InMemoryJob.JobState.PROCESSING || !nodeId.equals(job.claimedBy())) {
-            throw new StorageException("job is already rescheduled or not found: " + id);
+        final var retryAt = clock.instant().plus(retryDelay);
+        final var updated =
+                jobs.computeIfPresent(
+                        id,
+                        (key, job) -> {
+                            if (!nodeId.equals(job.claimedBy())) {
+                                throw notClaimed(id);
+                            }
+                            return job.retryAt(retryAt);
+                        });
+        if (updated == null) {
+            throw notClaimed(id);
         }
-        final var now = clock.instant();
-        jobs.replace(
-                id,
-                job,
-                new InMemoryJob(
-                        job.id(),
-                        InMemoryJob.JobState.SCHEDULED,
-                        job.details(),
-                        job.options(),
-                        job.createdAt(),
-                        now.plus(retryDelay),
-                        now,
-                        null,
-                        null,
-                        job.attempts() + 1,
-                        error));
     }
 
     @Override
     public int requeueOrphanedJobs() {
-        int result = 0;
         final var now = clock.instant();
+        int result = 0;
         for (final var job : List.copyOf(jobs.values())) {
-            if (!isOrphaned(job, now)) {
+            final var claimedUntil = job.claimedUntil();
+            if (claimedUntil == null || now.isBefore(claimedUntil)) {
                 continue;
             }
-            final var next =
+            final boolean changed =
                     job.attempts() < job.options().maxRetries()
-                            ? requeued(job, now)
-                            : exhausted(job, now);
-            if (jobs.replace(job.id(), job, next)) {
+                            ? jobs.replace(job.id(), job, job.retryAt(now))
+                            : jobs.remove(job.id(), job);
+            if (changed) {
                 result++;
             }
         }
         return result;
     }
 
-    private void complete(final String id) {
-        final var job = storedJob(id);
-        if (job.state().isTerminal()) {
+    private void remove(final String id) {
+        if (jobs.remove(id) == null) {
             throw new StorageException("job is already completed or not found: " + id);
         }
-        jobs.remove(id);
     }
 
-    private InMemoryJob claimed(final InMemoryJob job, final Instant now) {
-        return new InMemoryJob(
-                job.id(),
-                InMemoryJob.JobState.PROCESSING,
-                job.details(),
-                job.options(),
-                job.createdAt(),
-                job.scheduledAt(),
-                now,
-                now.plus(job.options().maxTimeout()),
-                nodeId,
-                job.attempts(),
-                job.lastError());
+    private static StorageException notClaimed(final String id) {
+        return new StorageException("job is not claimed by this node or not found: " + id);
     }
 
-    private InMemoryJob requeued(final InMemoryJob job, final Instant now) {
-        return new InMemoryJob(
-                job.id(),
-                InMemoryJob.JobState.SCHEDULED,
-                job.details(),
-                job.options(),
-                job.createdAt(),
-                now,
-                now,
-                null,
-                null,
-                job.attempts() + 1,
-                ERROR_REQUEUED);
-    }
+    /** A stored, unfinished job; it is claimed while {@code claimedBy} is set. */
+    record StoredJob(
+            String id,
+            JobDetails details,
+            JobOptions options,
+            Instant scheduledAt,
+            @Nullable String claimedBy,
+            @Nullable Instant claimedUntil,
+            int attempts)
+            implements Job {
 
-    private InMemoryJob exhausted(final InMemoryJob job, final Instant now) {
-        return new InMemoryJob(
-                job.id(),
-                InMemoryJob.JobState.FAILED,
-                job.details(),
-                job.options(),
-                job.createdAt(),
-                null,
-                now,
-                null,
-                null,
-                job.attempts() + 1,
-                ERROR_RETRIES_EXHAUSTED);
-    }
-
-    private static boolean isOrphaned(final InMemoryJob job, final Instant now) {
-        return job.state() == InMemoryJob.JobState.PROCESSING
-                && job.claimedUntil() != null
-                && !now.isBefore(job.claimedUntil());
-    }
-
-    private static Instant dueAt(final InMemoryJob job) {
-        return requireNonNull(
-                job.scheduledAt(), () -> "scheduled job without scheduled time: " + job.id());
-    }
-
-    private InMemoryJob storedJob(final String id) {
-        final var job = jobs.get(id);
-        if (job == null) {
-            throw new StorageException("job not found: " + id);
+        StoredJob claim(final String node, final Instant now) {
+            return new StoredJob(
+                    id,
+                    details,
+                    options,
+                    scheduledAt,
+                    node,
+                    now.plus(options.maxTimeout()),
+                    attempts);
         }
-        return job;
+
+        /** Unclaims the job and schedules it again, counting the attempt. */
+        StoredJob retryAt(final Instant at) {
+            return new StoredJob(id, details, options, at, null, null, attempts + 1);
+        }
     }
 }
