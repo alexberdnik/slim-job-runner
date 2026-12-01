@@ -3,10 +3,10 @@ package uk.co.berdnik.slimjobrunner.core.internal;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-public final class Signal {
+final class Signal {
     private final Semaphore semaphore;
 
-    public Signal() {
+    Signal() {
         this(new Semaphore(0));
     }
 
@@ -14,11 +14,11 @@ public final class Signal {
         this.semaphore = semaphore;
     }
 
-    public void send() {
+    void send() {
         semaphore.release();
     }
 
-    public void join(final long timeoutMs) {
+    void join(final long timeoutMs) {
         try {
             if (semaphore.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS)) {
                 semaphore.drainPermits();

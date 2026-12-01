@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
-public final class DispatchLoopTask implements Runnable {
+final class DispatchLoopTask implements Runnable {
     private static final Logger LOGGER = System.getLogger(DispatchLoopTask.class.getName());
 
     private final Executor executor;
@@ -21,7 +21,7 @@ public final class DispatchLoopTask implements Runnable {
     private final long pollIntervalMs;
     private final long cleanupIntervalNanos;
 
-    public DispatchLoopTask(
+    DispatchLoopTask(
             final Executor executor,
             final StorageProvider storage,
             final JobProcessor jobProcessor,

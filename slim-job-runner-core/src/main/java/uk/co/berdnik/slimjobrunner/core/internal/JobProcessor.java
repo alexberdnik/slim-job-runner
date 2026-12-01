@@ -2,7 +2,6 @@ package uk.co.berdnik.slimjobrunner.core.internal;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
-import java.time.Duration;
 import java.util.Objects;
 import uk.co.berdnik.slimjobrunner.core.api.BackoffPolicy;
 import uk.co.berdnik.slimjobrunner.core.api.Job;
@@ -10,14 +9,14 @@ import uk.co.berdnik.slimjobrunner.core.api.JobHandler;
 import uk.co.berdnik.slimjobrunner.core.api.NonRetryableJobException;
 import uk.co.berdnik.slimjobrunner.core.spi.StorageProvider;
 
-public final class JobProcessor {
+final class JobProcessor {
     private static final Logger LOGGER = System.getLogger(JobProcessor.class.getName());
 
     private final StorageProvider storage;
     private final JobHandler jobHandler;
     private final BackoffPolicy backoffPolicy;
 
-    public JobProcessor(
+    JobProcessor(
             final StorageProvider storage,
             final JobHandler jobHandler,
             final BackoffPolicy backoffPolicy) {
@@ -26,52 +25,40 @@ public final class JobProcessor {
         this.backoffPolicy = backoffPolicy;
     }
 
-    public void processJob(final Job job) {
+    void processJob(final Job job) {
         try {
             jobHandler.handle(job.details().type(), job.details().params());
         } catch (final NonRetryableJobException e) {
             LOGGER.log(Level.INFO, "processJob: job will not be retried", e);
-            markFailed(job, Objects.toString(e.getMessage(), "job failed"));
+            final var error = Objects.toString(e.getMessage(), "job failed");
+            storeOutcome(job, "failed", () -> storage.markFailed(job.id(), error));
             return;
         } catch (final RuntimeException e) {
             if (job.attempts() < job.options().maxRetries()) {
                 LOGGER.log(Level.INFO, "processJob: job will be retried", e);
                 final var delay = backoffPolicy.delayFor(job.attempts() + 1);
-                markRescheduled(
-                        job,
-                        Objects.toString(e.getMessage(), "job failed (will be retried)"),
-                        delay);
+                final var error = Objects.toString(e.getMessage(), "job failed (will be retried)");
+                storeOutcome(
+                        job, "rescheduled", () -> storage.markRescheduled(job.id(), error, delay));
             } else {
                 LOGGER.log(Level.INFO, "processJob: job retries exhausted", e);
-                markFailed(
-                        job,
+                final var error =
                         Objects.toString(
-                                e.getMessage(),
-                                "job failed after " + job.attempts() + " attempts"));
+                                e.getMessage(), "job failed after " + job.attempts() + " attempts");
+                storeOutcome(job, "failed", () -> storage.markFailed(job.id(), error));
             }
             return;
         }
-        try {
-            storage.markSucceeded(job.id());
-        } catch (final RuntimeException e) {
-            LOGGER.log(Level.ERROR, "processJob: failed to mark job " + job.id() + " succeeded", e);
-        }
+        storeOutcome(job, "succeeded", () -> storage.markSucceeded(job.id()));
     }
 
-    private void markFailed(final Job job, final String error) {
+    /** Stores the outcome; a failure is logged and the job is left to the orphan cleanup. */
+    private static void storeOutcome(final Job job, final String outcome, final Runnable update) {
         try {
-            storage.markFailed(job.id(), error);
-        } catch (final RuntimeException e) {
-            LOGGER.log(Level.ERROR, "processJob: failed to mark job " + job.id() + " failed", e);
-        }
-    }
-
-    private void markRescheduled(final Job job, final String error, final Duration delay) {
-        try {
-            storage.markRescheduled(job.id(), error, delay);
+            update.run();
         } catch (final RuntimeException e) {
             LOGGER.log(
-                    Level.ERROR, "processJob: failed to mark job " + job.id() + " rescheduled", e);
+                    Level.ERROR, "processJob: failed to mark job " + job.id() + " " + outcome, e);
         }
     }
 }

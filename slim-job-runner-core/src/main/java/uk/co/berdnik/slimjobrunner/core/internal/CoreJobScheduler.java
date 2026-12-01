@@ -25,7 +25,7 @@ public final class CoreJobScheduler implements JobScheduler {
     private final int maxConcurrentJobs;
     private final Duration shutdownTimeout;
 
-    public CoreJobScheduler(
+    public static CoreJobScheduler create(
             final StorageProvider storage,
             final JobHandler jobHandler,
             final Executor executor,
@@ -34,7 +34,6 @@ public final class CoreJobScheduler implements JobScheduler {
             final Options schedulerOptions) {
         final var signal = new Signal();
         final var slots = new Semaphore(schedulerOptions.maxConcurrentJobs());
-        final var jobProcessor = new JobProcessor(storage, jobHandler, backoffPolicy);
         final var dispatcher =
                 Thread.ofVirtual()
                         .name("dispatch-loop-task")
@@ -42,18 +41,13 @@ public final class CoreJobScheduler implements JobScheduler {
                                 new DispatchLoopTask(
                                         executor,
                                         storage,
-                                        jobProcessor,
+                                        new JobProcessor(storage, jobHandler, backoffPolicy),
                                         signal,
                                         slots,
                                         schedulerOptions.pollInterval().toMillis(),
                                         schedulerOptions.cleanupInterval().toMillis()));
-        this.storage = storage;
-        this.defaultJobOptions = defaultJobOptions;
-        this.jobAdded = signal;
-        this.dispatchWorker = dispatcher;
-        this.availableSlots = slots;
-        this.maxConcurrentJobs = schedulerOptions.maxConcurrentJobs();
-        this.shutdownTimeout = schedulerOptions.shutdownTimeout();
+        return new CoreJobScheduler(
+                storage, defaultJobOptions, signal, dispatcher, slots, schedulerOptions);
     }
 
     CoreJobScheduler(

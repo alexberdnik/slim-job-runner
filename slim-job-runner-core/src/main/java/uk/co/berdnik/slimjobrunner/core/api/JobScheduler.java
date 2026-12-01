@@ -36,7 +36,7 @@ public interface JobScheduler extends AutoCloseable {
             final BackoffPolicy backoffPolicy,
             final JobOptions defaultJobOptions,
             final Options schedulerOptions) {
-        return new CoreJobScheduler(
+        return CoreJobScheduler.create(
                 storage, jobHandler, executor, backoffPolicy, defaultJobOptions, schedulerOptions);
     }
 

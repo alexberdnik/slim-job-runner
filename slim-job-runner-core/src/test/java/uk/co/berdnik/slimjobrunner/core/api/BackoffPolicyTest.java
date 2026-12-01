@@ -1,4 +1,4 @@
-package uk.co.berdnik.slimjobrunner.core.internal;
+package uk.co.berdnik.slimjobrunner.core.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -10,9 +10,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-final class FixedListBackoffPolicyTest {
+final class BackoffPolicyTest {
 
-    private final FixedListBackoffPolicy policy = new FixedListBackoffPolicy();
+    private final BackoffPolicy policy = BackoffPolicy.DEFAULT;
 
     @ParameterizedTest(name = "attempt {0} -> {1}")
     @CsvSource({
